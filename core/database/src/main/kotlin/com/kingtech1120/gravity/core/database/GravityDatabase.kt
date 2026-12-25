@@ -26,8 +26,9 @@ import javax.inject.Singleton
         MemoryMetadataEntity::class,
         SkillMetadataEntity::class,
         WorkspaceConfigEntity::class,
+        BoardTaskEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class GravityDatabase : RoomDatabase() {
@@ -37,6 +38,7 @@ abstract class GravityDatabase : RoomDatabase() {
     abstract fun permissionPolicyDao(): PermissionPolicyDao
     abstract fun providerAndModelDao(): ProviderAndModelDao
     abstract fun memoryAndSkillDao(): MemoryAndSkillDao
+    abstract fun boardTaskDao(): BoardTaskDao
 }
 
 @Module
@@ -51,7 +53,7 @@ object DatabaseModule {
         GravityDatabase::class.java,
         "gravity_app.db",
     )
-        .fallbackToDestructiveMigrationFrom(1)
+        .fallbackToDestructiveMigrationFrom(1, 2)
         .build()
 
     @Provides fun provideConversationDao(db: GravityDatabase): ConversationDao = db.conversationDao()
@@ -60,4 +62,5 @@ object DatabaseModule {
     @Provides fun providePermissionPolicyDao(db: GravityDatabase): PermissionPolicyDao = db.permissionPolicyDao()
     @Provides fun provideProviderAndModelDao(db: GravityDatabase): ProviderAndModelDao = db.providerAndModelDao()
     @Provides fun provideMemoryAndSkillDao(db: GravityDatabase): MemoryAndSkillDao = db.memoryAndSkillDao()
+    @Provides fun provideBoardTaskDao(db: GravityDatabase): BoardTaskDao = db.boardTaskDao()
 }

@@ -15,6 +15,7 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.kingtech1120.gravity.core.model.WorkspaceFolderStatus
 import com.kingtech1120.gravity.feature.agent.AgentActivityScreen
+import com.kingtech1120.gravity.feature.agent.AgentIntelligenceScreen
 import com.kingtech1120.gravity.feature.chat.ChatViewModel
 import com.kingtech1120.gravity.feature.chat.GravityDrawerContent
 import com.kingtech1120.gravity.feature.chat.MainChatScreen
@@ -25,9 +26,9 @@ import com.kingtech1120.gravity.feature.permissions.ProjectPermissionsScreen
 import com.kingtech1120.gravity.feature.projects.ProjectsDashboardScreen
 import com.kingtech1120.gravity.feature.settings.SettingsDetailScreen
 import com.kingtech1120.gravity.feature.settings.SettingsHubScreen
+import com.kingtech1120.gravity.feature.skills.SkillsLibraryScreen
 import com.kingtech1120.gravity.feature.splash.KingTechSplashScreen
 import com.kingtech1120.gravity.feature.workspace.GravityLiveScreen
-import com.kingtech1120.gravity.feature.workspace.SkillsScreen
 import com.kingtech1120.gravity.feature.workspace.WorkspaceEditorScreen
 import kotlinx.coroutines.launch
 
@@ -155,6 +156,7 @@ fun GravityNavHost() {
                 activeTask = chatState.activeTask,
                 activityLog = chatState.activityLog,
                 onBack = { navController.popBackStack() },
+                onOpenAgentIntelligence = { navController.navigate(GravityDestinations.AGENT_INTELLIGENCE) },
                 onPause = chatViewModel::pauseActiveTask,
                 onResume = chatViewModel::resumeActiveTask,
                 onStop = chatViewModel::stopActiveTask,
@@ -162,7 +164,16 @@ fun GravityNavHost() {
         }
 
         composable(GravityDestinations.SKILLS) {
-            SkillsScreen(onBack = { navController.popBackStack() })
+            SkillsLibraryScreen(onBack = { navController.popBackStack() })
+        }
+
+        composable(GravityDestinations.AGENT_INTELLIGENCE) {
+            AgentIntelligenceScreen(
+                onBack = { navController.popBackStack() },
+                onOpenMemory = { navController.navigate(GravityDestinations.MEMORY) },
+                onOpenSkills = { navController.navigate(GravityDestinations.SKILLS) },
+                onOpenGlobalInstructions = { navController.navigate(GravityDestinations.settingsDetail("agent_behavior")) },
+            )
         }
 
         composable(GravityDestinations.MEMORY) {
@@ -192,7 +203,13 @@ fun GravityNavHost() {
         composable(GravityDestinations.SETTINGS_HUB) {
             SettingsHubScreen(
                 onBack = { navController.popBackStack() },
-                onOpenCategory = { id -> navController.navigate(GravityDestinations.settingsDetail(id)) },
+                onOpenCategory = { id ->
+                    if (id == "skills_nav") {
+                        navController.navigate(GravityDestinations.SKILLS)
+                    } else {
+                        navController.navigate(GravityDestinations.settingsDetail(id))
+                    }
+                },
                 onOpenModelsRouting = { navController.navigate(GravityDestinations.MODELS_ROUTING) },
                 onOpenMemory = { navController.navigate(GravityDestinations.MEMORY) },
                 onOpenDefaultProjectPermissions = {

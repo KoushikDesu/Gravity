@@ -101,18 +101,45 @@ interface ProviderAndModelDao {
 
 @Dao
 interface MemoryAndSkillDao {
-    @Query("SELECT * FROM memory_metadata ORDER BY createdAtEpochMs DESC")
+    @Query("SELECT * FROM memory_metadata ORDER BY isPinned DESC, createdAtEpochMs DESC")
     fun observeMemories(): Flow<List<MemoryMetadataEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertMemory(entity: MemoryMetadataEntity)
 
+    @Query("UPDATE memory_metadata SET isPinned = :pinned, updatedAtEpochMs = :updatedAt WHERE id = :id")
+    suspend fun setMemoryPinned(id: String, pinned: Boolean, updatedAt: Long)
+
     @Query("DELETE FROM memory_metadata WHERE id = :id")
     suspend fun deleteMemory(id: String)
 
-    @Query("SELECT * FROM skill_metadata ORDER BY name ASC")
+    @Query("DELETE FROM memory_metadata WHERE scope = 'GLOBAL'")
+    suspend fun clearGlobalMemories()
+
+    @Query("DELETE FROM memory_metadata WHERE scope = 'PROJECT' AND projectId = :projectId")
+    suspend fun clearProjectMemories(projectId: String)
+
+    @Query("SELECT * FROM skill_metadata ORDER BY isBuiltIn DESC, name ASC")
     fun observeSkills(): Flow<List<SkillMetadataEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSkill(entity: SkillMetadataEntity)
+
+    @Query("DELETE FROM skill_metadata WHERE id = :id")
+    suspend fun deleteSkill(id: String)
+}
+
+@Dao
+interface BoardTaskDao {
+    @Query("SELECT * FROM board_tasks ORDER BY createdAtEpochMs DESC")
+    fun observeTasks(): Flow<List<BoardTaskEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertTask(entity: BoardTaskEntity)
+
+    @Query("DELETE FROM board_tasks WHERE id = :id")
+    suspend fun deleteTask(id: String)
+
+    @Query("DELETE FROM board_tasks WHERE status IN ('COMPLETED', 'CANCELLED', 'FAILED')")
+    suspend fun clearFinished()
 }

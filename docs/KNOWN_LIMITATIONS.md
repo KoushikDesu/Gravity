@@ -1,7 +1,7 @@
-# Known Limitations (`v0.3.0-alpha`)
+# Known Limitations (`v0.4.0-alpha`)
 
-1. **Live Provider Calls Require User Credentials / Local Servers:** Automated verification in this phase uses mock providers and local test fixtures; live requests to Gemini, OpenRouter, OpenAI, Anthropic, Ollama, or Hermes require user-configured keys or endpoints.
-2. **Conservative Token Estimation:** Exact BPE/SentencePiece tokenizers are not bundled in the APK; `ContextManager` uses conservative character-based estimation (`~3.5 chars/token`).
-3. **Hermes Model Selection Behavior:** Passing `modelId` in `/v1/chat/completions` requests client-side model selection, though a user's Hermes gateway `config.yaml` may override or constrain backend model routing.
-4. **Device & Workspace Execution Pending:** `DeviceCapability` descriptors are defined and permission-mapped, while actual terminal execution, Gradle build debugging, and Git CLI/libgit2 operations remain scheduled for future phases.
+1. **Instruction-Based Skills & Simulated Multi-Agent Board:** Built-in skills and specialist roles are instruction- and coordination-level until local workspace file editing, terminal execution, and Git tools are implemented in future phases.
+2. **Semantic Vector Memory Pending:** Room stores `embeddingRef` placeholders for future vector search; current retrieval uses keyword + pin/importance ranking.
+3. **Live MCP Transport Pending:** `McpClientTransport` and `McpServerDescriptor` define the contract, while live `stdio` / `Streamable HTTP` client execution is deferred to a future phase.
+4. **Live Provider Calls Require User Credentials:** Automated verification uses mock providers and local fixtures.
 5. **Emulator / Physical Device Testing:** Verification covers Gradle compilation, Kotlin/Compose typechecking, `:app:lintDebug`, and JVM unit tests; on-device UI/Keystore/SAF testing requires an emulator or physical device.

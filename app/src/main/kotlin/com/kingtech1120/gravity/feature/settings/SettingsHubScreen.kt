@@ -162,6 +162,7 @@ fun SettingsHubScreen(
                                     when (item.id) {
                                         "models", "model_routing", "model_hierarchy" -> onOpenModelsRouting()
                                         "memory" -> onOpenMemory()
+                                        "skills" -> onOpenCategory("skills_nav")
                                         "project_permissions" -> onOpenDefaultProjectPermissions()
                                         else -> onOpenCategory(item.id)
                                     }

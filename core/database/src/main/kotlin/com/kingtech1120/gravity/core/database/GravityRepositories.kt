@@ -1,7 +1,10 @@
 package com.kingtech1120.gravity.core.database
 
+import com.kingtech1120.gravity.core.model.AgentRole
 import com.kingtech1120.gravity.core.model.ApprovalRequest
 import com.kingtech1120.gravity.core.model.AutonomyMode
+import com.kingtech1120.gravity.core.model.BoardTaskItem
+import com.kingtech1120.gravity.core.model.BoardTaskStatus
 import com.kingtech1120.gravity.core.model.CodeDiffSnippet
 import com.kingtech1120.gravity.core.model.Conversation
 import com.kingtech1120.gravity.core.model.MemoryEntry
@@ -21,7 +24,9 @@ import com.kingtech1120.gravity.core.model.ProjectPrivacyMode
 import com.kingtech1120.gravity.core.model.ProviderConfig
 import com.kingtech1120.gravity.core.model.ProviderHealth
 import com.kingtech1120.gravity.core.model.ProviderKind
+import com.kingtech1120.gravity.core.model.SkillCategory
 import com.kingtech1120.gravity.core.model.SkillMetadata
+import com.kingtech1120.gravity.core.model.SkillSource
 import com.kingtech1120.gravity.core.model.ThinkingStep
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -176,8 +181,20 @@ class MemoryAndSkillRepository @Inject constructor(
         dao.upsertMemory(entry.toEntity())
     }
 
+    suspend fun setMemoryPinned(id: String, pinned: Boolean) {
+        dao.setMemoryPinned(id, pinned, System.currentTimeMillis())
+    }
+
     suspend fun deleteMemory(id: String) {
         dao.deleteMemory(id)
+    }
+
+    suspend fun clearGlobalMemories() {
+        dao.clearGlobalMemories()
+    }
+
+    suspend fun clearProjectMemories(projectId: String) {
+        dao.clearProjectMemories(projectId)
     }
 
     fun observeSkills(): Flow<List<SkillMetadata>> =
@@ -185,6 +202,30 @@ class MemoryAndSkillRepository @Inject constructor(
 
     suspend fun saveSkill(skill: SkillMetadata) {
         dao.upsertSkill(skill.toEntity())
+    }
+
+    suspend fun deleteSkill(id: String) {
+        dao.deleteSkill(id)
+    }
+}
+
+@Singleton
+class TaskBoardRepository @Inject constructor(
+    private val dao: BoardTaskDao,
+) {
+    fun observeTasks(): Flow<List<BoardTaskItem>> =
+        dao.observeTasks().map { list -> list.map { it.toDomain() } }
+
+    suspend fun saveTask(task: BoardTaskItem) {
+        dao.upsertTask(task.toEntity())
+    }
+
+    suspend fun deleteTask(id: String) {
+        dao.deleteTask(id)
+    }
+
+    suspend fun clearFinished() {
+        dao.clearFinished()
     }
 }
 
@@ -382,8 +423,11 @@ private fun MemoryMetadataEntity.toDomain() = MemoryEntry(
     category = category,
     projectId = projectId,
     isPrivateIsolated = isPrivateIsolated,
+    isPinned = isPinned,
+    embeddingRef = embeddingRef,
     createdAtLabel = createdAtLabel,
     createdAtEpochMs = createdAtEpochMs,
+    updatedAtEpochMs = updatedAtEpochMs,
 )
 
 private fun MemoryEntry.toEntity() = MemoryMetadataEntity(
@@ -395,15 +439,23 @@ private fun MemoryEntry.toEntity() = MemoryMetadataEntity(
     category = category,
     projectId = projectId,
     isPrivateIsolated = isPrivateIsolated,
+    isPinned = isPinned,
+    embeddingRef = embeddingRef,
     createdAtLabel = createdAtLabel,
     createdAtEpochMs = createdAtEpochMs,
+    updatedAtEpochMs = updatedAtEpochMs,
 )
 
 private fun SkillMetadataEntity.toDomain() = SkillMetadata(
     id = id,
     name = name,
     description = description,
+    instructions = instructions,
     version = version,
+    category = runCatching { SkillCategory.valueOf(category) }.getOrDefault(SkillCategory.GENERAL),
+    requiredCapabilities = runCatching { dbJson.decodeFromString<List<String>>(requiredCapabilitiesJson) }.getOrDefault(emptyList()),
+    requiredPermissions = runCatching { dbJson.decodeFromString<List<PermissionType>>(requiredPermissionsJson) }.getOrDefault(emptyList()),
+    source = runCatching { SkillSource.valueOf(source) }.getOrDefault(SkillSource.BUILT_IN),
     isEnabled = isEnabled,
     isBuiltIn = isBuiltIn,
 )
@@ -412,7 +464,52 @@ private fun SkillMetadata.toEntity() = SkillMetadataEntity(
     id = id,
     name = name,
     description = description,
+    instructions = instructions,
     version = version,
+    category = category.name,
+    requiredCapabilitiesJson = dbJson.encodeToString(requiredCapabilities),
+    requiredPermissionsJson = dbJson.encodeToString(requiredPermissions),
+    source = source.name,
     isEnabled = isEnabled,
     isBuiltIn = isBuiltIn,
+)
+
+private fun BoardTaskEntity.toDomain() = BoardTaskItem(
+    id = id,
+    parentTaskId = parentTaskId,
+    projectId = projectId,
+    title = title,
+    description = description,
+    assignedRole = runCatching { AgentRole.valueOf(assignedRole) }.getOrDefault(AgentRole.LEAD),
+    status = runCatching { BoardTaskStatus.valueOf(status) }.getOrDefault(BoardTaskStatus.PENDING),
+    dependencyIds = runCatching { dbJson.decodeFromString<List<String>>(dependencyIdsJson) }.getOrDefault(emptyList()),
+    findings = findings,
+    progressSummary = progressSummary,
+    result = result,
+    errorDetail = errorDetail,
+    recommendation = recommendation,
+    depth = depth,
+    estimatedTokensUsed = estimatedTokensUsed,
+    createdAtEpochMs = createdAtEpochMs,
+    updatedAtEpochMs = updatedAtEpochMs,
+)
+
+private fun BoardTaskItem.toEntity() = BoardTaskEntity(
+    id = id,
+    parentTaskId = parentTaskId,
+    projectId = projectId,
+    title = title,
+    description = description,
+    assignedRole = assignedRole.name,
+    status = status.name,
+    dependencyIdsJson = dbJson.encodeToString(dependencyIds),
+    findings = findings,
+    progressSummary = progressSummary,
+    result = result,
+    errorDetail = errorDetail,
+    recommendation = recommendation,
+    depth = depth,
+    estimatedTokensUsed = estimatedTokensUsed,
+    createdAtEpochMs = createdAtEpochMs,
+    updatedAtEpochMs = updatedAtEpochMs,
 )

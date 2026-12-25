@@ -41,6 +41,7 @@ fun AgentActivityScreen(
     activeTask: AgentTask?,
     activityLog: List<AgentEvent>,
     onBack: () -> Unit,
+    onOpenAgentIntelligence: () -> Unit = {},
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
@@ -67,6 +68,9 @@ fun AgentActivityScreen(
             title = "Agent activity",
             subtitle = activeTask?.let { "Hermes • ${it.status.displayName}" } ?: "${filteredEvents.size} recorded events",
             onBack = onBack,
+            actions = {
+                GravityButton(text = "Task board", isPrimary = false, onClick = onOpenAgentIntelligence)
+            },
         )
 
         Row(

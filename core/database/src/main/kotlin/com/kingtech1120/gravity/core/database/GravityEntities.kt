@@ -163,8 +163,11 @@ data class MemoryMetadataEntity(
     val category: String,
     val projectId: String?,
     val isPrivateIsolated: Boolean,
+    val isPinned: Boolean,
+    val embeddingRef: String?,
     val createdAtLabel: String,
     val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long,
 )
 
 @Entity(tableName = "skill_metadata")
@@ -172,9 +175,38 @@ data class SkillMetadataEntity(
     @PrimaryKey val id: String,
     val name: String,
     val description: String,
+    val instructions: String,
     val version: String,
+    val category: String,
+    val requiredCapabilitiesJson: String,
+    val requiredPermissionsJson: String,
+    val source: String,
     val isEnabled: Boolean,
     val isBuiltIn: Boolean,
+)
+
+@Entity(
+    tableName = "board_tasks",
+    indices = [Index("projectId"), Index("status")],
+)
+data class BoardTaskEntity(
+    @PrimaryKey val id: String,
+    val parentTaskId: String?,
+    val projectId: String,
+    val title: String,
+    val description: String,
+    val assignedRole: String,
+    val status: String,
+    val dependencyIdsJson: String,
+    val findings: String,
+    val progressSummary: String,
+    val result: String,
+    val errorDetail: String?,
+    val recommendation: String,
+    val depth: Int,
+    val estimatedTokensUsed: Int,
+    val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long,
 )
 
 @Entity(tableName = "workspace_configs")
