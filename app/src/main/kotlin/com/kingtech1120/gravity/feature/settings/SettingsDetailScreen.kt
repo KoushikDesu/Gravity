@@ -1,0 +1,356 @@
+package com.kingtech1120.gravity.feature.settings
+
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kingtech1120.gravity.core.designsystem.components.GravityBadge
+import com.kingtech1120.gravity.core.designsystem.components.GravityButton
+import com.kingtech1120.gravity.core.designsystem.components.GravityCard
+import com.kingtech1120.gravity.core.designsystem.components.GravitySwitch
+import com.kingtech1120.gravity.core.designsystem.components.GravityTextField
+import com.kingtech1120.gravity.core.designsystem.components.GravityTopBar
+import com.kingtech1120.gravity.core.designsystem.theme.GravityTheme
+import com.kingtech1120.gravity.core.designsystem.theme.GravityTypography
+import com.kingtech1120.gravity.core.model.AppLanguage
+import com.kingtech1120.gravity.core.model.AppThemeMode
+import com.kingtech1120.gravity.core.model.AutonomyMode
+
+@Composable
+fun SettingsDetailScreen(
+    categoryId: String,
+    onBack: () -> Unit,
+    viewModel: SettingsViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val colors = GravityTheme.colors
+    val category = remember(categoryId) {
+        AllSettingsCategories.find { it.id == categoryId }
+    }
+
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) viewModel.connectWorkspace(uri)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.surface)
+            .safeDrawingPadding(),
+    ) {
+        GravityTopBar(
+            title = category?.title ?: "Settings",
+            subtitle = category?.section,
+            onBack = onBack,
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            when (categoryId) {
+                "general" -> {
+                    GravityCard {
+                        Text("Language", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(8.dp))
+                        AppLanguage.Supported.forEach { lang ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(lang.displayName, style = GravityTypography.bodyMedium, color = colors.onSurface)
+                                GravityButton(
+                                    text = if (uiState.prefs.selectedLanguageCode == lang.code) "Active" else "Select",
+                                    isPrimary = uiState.prefs.selectedLanguageCode == lang.code,
+                                    onClick = { viewModel.setLanguageCode(lang.code) },
+                                )
+                            }
+                        }
+                    }
+                    ToggleCard(
+                        title = "Startup electronic chime",
+                        subtitle = "Play the short original King Tech 1120 synth chime on cold launch.",
+                        checked = uiState.prefs.startupSoundEnabled,
+                        onCheckedChange = viewModel::setStartupSound,
+                    )
+                    ToggleCard(
+                        title = "Reduced motion override",
+                        subtitle = "Use simple fades instead of particle convergence and sweep animations.",
+                        checked = uiState.prefs.reducedMotionOverride,
+                        onCheckedChange = viewModel::setReducedMotion,
+                    )
+                }
+
+                "appearance" -> {
+                    GravityCard {
+                        Text("Theme mode", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AppThemeMode.entries.forEach { mode ->
+                                GravityButton(
+                                    text = mode.displayName,
+                                    isPrimary = uiState.prefs.themeMode == mode,
+                                    onClick = { viewModel.setThemeMode(mode) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                "notifications" -> {
+                    ToggleCard(
+                        title = "Agent task & approval alerts",
+                        subtitle = "Show notifications when an active task pauses for approval.",
+                        checked = uiState.prefs.notificationsEnabled,
+                        onCheckedChange = viewModel::setNotifications,
+                    )
+                }
+
+                "providers" -> {
+                    var providerName by remember { mutableStateOf("Anthropic") }
+                    var rawKey by remember { mutableStateOf("") }
+                    var approvedPrivate by remember { mutableStateOf(false) }
+
+                    GravityCard {
+                        Text("Add provider key (Android Keystore)", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Anthropic", "Google AI Studio", "OpenAI").forEach { name ->
+                                GravityButton(
+                                    text = name.split(" ").first(),
+                                    isPrimary = providerName == name,
+                                    onClick = { providerName = name },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        GravityTextField(
+                            value = rawKey,
+                            onValueChange = { rawKey = it },
+                            placeholder = "Paste $providerName API key",
+                            leadingIcon = Icons.Default.Key,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Approved for Private projects", style = GravityTypography.bodySmall, color = colors.textSecondary)
+                            GravitySwitch(checked = approvedPrivate, onCheckedChange = { approvedPrivate = it })
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        GravityButton(
+                            text = "Encrypt & save key",
+                            enabled = rawKey.isNotBlank(),
+                            onClick = {
+                                viewModel.saveProviderKey(providerName, rawKey, approvedPrivate)
+                                rawKey = ""
+                            },
+                        )
+                    }
+
+                    uiState.providers.forEach { provider ->
+                        GravityCard {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column {
+                                    Text(provider.name, style = GravityTypography.labelLarge, color = colors.onSurface)
+                                    Text(provider.maskedKey, style = GravityTypography.monoSmall, color = colors.textSecondary)
+                                }
+                                IconButton(onClick = { viewModel.deleteProvider(provider.id) }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Delete key", tint = colors.error)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                "autonomy" -> {
+                    GravityCard {
+                        Text("Global autonomy security cap", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Project permissions may narrow this boundary, but cannot exceed it.",
+                            style = GravityTypography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                        Spacer(Modifier.height(12.dp))
+                        AutonomyMode.entries.forEach { mode ->
+                            GravityCard(
+                                modifier = Modifier.padding(vertical = 4.dp),
+                                borderColor = if (uiState.prefs.globalAutonomyCap == mode) colors.electricBlue else colors.border,
+                                onClick = { viewModel.setGlobalAutonomyCap(mode) },
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(mode.displayName, style = GravityTypography.labelLarge, color = colors.onSurface)
+                                    if (uiState.prefs.globalAutonomyCap == mode) {
+                                        GravityBadge(text = "Active cap")
+                                    }
+                                }
+                                Spacer(Modifier.height(4.dp))
+                                Text(mode.subtitle, style = GravityTypography.bodySmall, color = colors.textSecondary)
+                            }
+                        }
+                    }
+                }
+
+                "workspace" -> {
+                    GravityCard {
+                        Text("Shared AI_Workspace (SAF)", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(6.dp))
+                        Text("Status: ${uiState.workspace.status.name}", style = GravityTypography.monoSmall, color = colors.electricBlue)
+                        Text("Folder: ${uiState.workspace.displayName}", style = GravityTypography.bodyMedium, color = colors.textSecondary)
+                        Spacer(Modifier.height(12.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GravityButton(
+                                text = "Select / Reconnect",
+                                icon = Icons.Default.FolderOpen,
+                                onClick = { folderPicker.launch(null) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            GravityButton(
+                                text = "Disconnect",
+                                isPrimary = false,
+                                isDestructive = true,
+                                onClick = viewModel::disconnectWorkspace,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+
+                "voice" -> {
+                    ToggleCard(
+                        title = "Startup sound",
+                        subtitle = "Original synthesized chime during King Tech 1120 launch sequence.",
+                        checked = uiState.prefs.startupSoundEnabled,
+                        onCheckedChange = viewModel::setStartupSound,
+                    )
+                    GravityCard {
+                        Text("Voice profile (Phase 4)", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("Atlas", "Nova", "Echo").forEach { voice ->
+                                GravityButton(
+                                    text = voice,
+                                    isPrimary = uiState.prefs.voiceName == voice,
+                                    onClick = { viewModel.setVoiceName(voice) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+                }
+
+                "developer_options" -> {
+                    ToggleCard(
+                        title = "Verbose diagnostic logs",
+                        subtitle = "Never logs plaintext API keys or credentials.",
+                        checked = uiState.prefs.developerVerboseLogs,
+                        onCheckedChange = viewModel::setDeveloperVerboseLogs,
+                    )
+                }
+
+                "about" -> {
+                    GravityCard {
+                        Text("Gravity by King Tech 1120", style = GravityTypography.headlineSmall, color = colors.onSurface)
+                        Spacer(Modifier.height(6.dp))
+                        Text("Version: v0.1.0-alpha (Foundation Phase)", style = GravityTypography.monoSmall, color = colors.electricBlue)
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "Android-native autonomous AI coding agent. Built with Kotlin, Jetpack Compose, Room, DataStore, Android Keystore, and Storage Access Framework.",
+                            style = GravityTypography.bodyMedium,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+
+                else -> {
+                    GravityCard {
+                        GravityBadge(text = "Scheduled for upcoming phase", color = colors.warning)
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = category?.subtitle ?: "Configuration foundation ready.",
+                            style = GravityTypography.bodyMedium,
+                            color = colors.onSurface,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "This settings category is wired into the navigation architecture and will activate when its corresponding runtime subsystem is implemented.",
+                            style = GravityTypography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ToggleCard(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = GravityTheme.colors
+    GravityCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                Text(title, style = GravityTypography.labelLarge, color = colors.onSurface)
+                Spacer(Modifier.height(2.dp))
+                Text(subtitle, style = GravityTypography.bodySmall, color = colors.textSecondary)
+            }
+            GravitySwitch(checked = checked, onCheckedChange = onCheckedChange)
+        }
+    }
+}

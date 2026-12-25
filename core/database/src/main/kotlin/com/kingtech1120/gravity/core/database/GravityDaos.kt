@@ -1,0 +1,118 @@
+package com.kingtech1120.gravity.core.database
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ConversationDao {
+    @Query("SELECT * FROM conversations WHERE isArchived = 0 ORDER BY isPinned DESC, updatedAtEpochMs DESC")
+    fun observeActiveConversations(): Flow<List<ConversationEntity>>
+
+    @Query("SELECT * FROM conversations WHERE isArchived = 0 AND title LIKE '%' || :query || '%' ORDER BY isPinned DESC, updatedAtEpochMs DESC")
+    fun searchConversations(query: String): Flow<List<ConversationEntity>>
+
+    @Query("SELECT * FROM conversations WHERE id = :id")
+    suspend fun getById(id: String): ConversationEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ConversationEntity)
+
+    @Query("UPDATE conversations SET title = :title, updatedAtEpochMs = :updatedAt WHERE id = :id")
+    suspend fun rename(id: String, title: String, updatedAt: Long)
+
+    @Query("UPDATE conversations SET isPinned = :pinned, updatedAtEpochMs = :updatedAt WHERE id = :id")
+    suspend fun setPinned(id: String, pinned: Boolean, updatedAt: Long)
+
+    @Query("UPDATE conversations SET isArchived = :archived, updatedAtEpochMs = :updatedAt WHERE id = :id")
+    suspend fun setArchived(id: String, archived: Boolean, updatedAt: Long)
+
+    @Query("DELETE FROM conversations WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Dao
+interface MessageDao {
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY timestampEpochMs ASC")
+    fun observeMessages(conversationId: String): Flow<List<MessageEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: MessageEntity)
+
+    @Query("DELETE FROM messages WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Dao
+interface ProjectDao {
+    @Query("SELECT * FROM projects ORDER BY updatedAtEpochMs DESC")
+    fun observeProjects(): Flow<List<ProjectEntity>>
+
+    @Query("SELECT * FROM projects WHERE id = :id")
+    suspend fun getById(id: String): ProjectEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: ProjectEntity)
+
+    @Query("DELETE FROM projects WHERE id = :id")
+    suspend fun deleteById(id: String)
+}
+
+@Dao
+interface PermissionPolicyDao {
+    @Query("SELECT * FROM permission_policies WHERE projectId = :projectId")
+    fun observePolicy(projectId: String): Flow<PermissionPolicyEntity?>
+
+    @Query("SELECT * FROM permission_policies WHERE projectId = :projectId")
+    suspend fun getPolicy(projectId: String): PermissionPolicyEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPolicy(entity: PermissionPolicyEntity)
+
+    @Query("SELECT * FROM permission_audit_events WHERE projectId = :projectId ORDER BY timestampEpochMs DESC LIMIT 50")
+    fun observeAuditEvents(projectId: String): Flow<List<PermissionAuditEventEntity>>
+
+    @Query("SELECT * FROM permission_audit_events ORDER BY timestampEpochMs DESC LIMIT 100")
+    fun observeAllAuditEvents(): Flow<List<PermissionAuditEventEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAuditEvent(entity: PermissionAuditEventEntity)
+}
+
+@Dao
+interface ProviderAndModelDao {
+    @Query("SELECT * FROM provider_configs ORDER BY name ASC")
+    fun observeProviders(): Flow<List<ProviderConfigEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertProvider(entity: ProviderConfigEntity)
+
+    @Query("DELETE FROM provider_configs WHERE id = :id")
+    suspend fun deleteProvider(id: String)
+
+    @Query("SELECT * FROM model_configs ORDER BY priorityOrder ASC")
+    fun observeModels(): Flow<List<ModelConfigEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertModel(entity: ModelConfigEntity)
+}
+
+@Dao
+interface MemoryAndSkillDao {
+    @Query("SELECT * FROM memory_metadata ORDER BY createdAtEpochMs DESC")
+    fun observeMemories(): Flow<List<MemoryMetadataEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMemory(entity: MemoryMetadataEntity)
+
+    @Query("DELETE FROM memory_metadata WHERE id = :id")
+    suspend fun deleteMemory(id: String)
+
+    @Query("SELECT * FROM skill_metadata ORDER BY name ASC")
+    fun observeSkills(): Flow<List<SkillMetadataEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSkill(entity: SkillMetadataEntity)
+}

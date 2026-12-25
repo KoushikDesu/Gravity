@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-transfer>
+        <exclude domain="sharedpref" path="gravity_keystore_vault.xml" />
+        <exclude domain="database" path="gravity_app.db" />
+    </cloud-transfer>
+    <device-transfer>
+        <exclude domain="sharedpref" path="gravity_keystore_vault.xml" />
+        <exclude domain="database" path="gravity_app.db" />
+    </device-transfer>
+</data-extraction-rules>

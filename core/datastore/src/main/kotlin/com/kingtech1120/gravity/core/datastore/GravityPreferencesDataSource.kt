@@ -1,0 +1,142 @@
+package com.kingtech1120.gravity.core.datastore
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.kingtech1120.gravity.core.model.AppThemeMode
+import com.kingtech1120.gravity.core.model.AutonomyMode
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.gravityDataStore: DataStore<Preferences> by preferencesDataStore(name = "gravity_preferences")
+
+data class GravityPreferences(
+    val onboardingCompleted: Boolean = false,
+    val themeMode: AppThemeMode = AppThemeMode.DARK,
+    val selectedLanguageCode: String = "en",
+    val startupSoundEnabled: Boolean = true,
+    val reducedMotionOverride: Boolean = false,
+    val globalAutonomyCap: AutonomyMode = AutonomyMode.STANDARD,
+    val workspaceTreeUri: String? = null,
+    val workspaceDisplayName: String = "AI_Workspace",
+    val autoMemoryCreation: Boolean = true,
+    val autoModelRouting: Boolean = true,
+    val privateProviderLock: Boolean = true,
+    val localOnlyPreferred: Boolean = false,
+    val voiceName: String = "Atlas",
+    val notificationsEnabled: Boolean = true,
+    val developerVerboseLogs: Boolean = false,
+)
+
+@Singleton
+class GravityPreferencesDataSource @Inject constructor(
+    @ApplicationContext private val context: Context,
+) {
+    private object Keys {
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val LANGUAGE_CODE = stringPreferencesKey("language_code")
+        val STARTUP_SOUND_ENABLED = booleanPreferencesKey("startup_sound_enabled")
+        val REDUCED_MOTION_OVERRIDE = booleanPreferencesKey("reduced_motion_override")
+        val GLOBAL_AUTONOMY_CAP = stringPreferencesKey("global_autonomy_cap")
+        val WORKSPACE_TREE_URI = stringPreferencesKey("workspace_tree_uri")
+        val WORKSPACE_DISPLAY_NAME = stringPreferencesKey("workspace_display_name")
+        val AUTO_MEMORY_CREATION = booleanPreferencesKey("auto_memory_creation")
+        val AUTO_MODEL_ROUTING = booleanPreferencesKey("auto_model_routing")
+        val PRIVATE_PROVIDER_LOCK = booleanPreferencesKey("private_provider_lock")
+        val LOCAL_ONLY_PREFERRED = booleanPreferencesKey("local_only_preferred")
+        val VOICE_NAME = stringPreferencesKey("voice_name")
+        val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val DEVELOPER_VERBOSE_LOGS = booleanPreferencesKey("developer_verbose_logs")
+    }
+
+    val preferences: Flow<GravityPreferences> = context.gravityDataStore.data.map { prefs ->
+        GravityPreferences(
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false,
+            themeMode = prefs[Keys.THEME_MODE]?.let { runCatching { AppThemeMode.valueOf(it) }.getOrNull() } ?: AppThemeMode.DARK,
+            selectedLanguageCode = prefs[Keys.LANGUAGE_CODE] ?: "en",
+            startupSoundEnabled = prefs[Keys.STARTUP_SOUND_ENABLED] ?: true,
+            reducedMotionOverride = prefs[Keys.REDUCED_MOTION_OVERRIDE] ?: false,
+            globalAutonomyCap = prefs[Keys.GLOBAL_AUTONOMY_CAP]?.let { runCatching { AutonomyMode.valueOf(it) }.getOrNull() } ?: AutonomyMode.STANDARD,
+            workspaceTreeUri = prefs[Keys.WORKSPACE_TREE_URI],
+            workspaceDisplayName = prefs[Keys.WORKSPACE_DISPLAY_NAME] ?: "AI_Workspace",
+            autoMemoryCreation = prefs[Keys.AUTO_MEMORY_CREATION] ?: true,
+            autoModelRouting = prefs[Keys.AUTO_MODEL_ROUTING] ?: true,
+            privateProviderLock = prefs[Keys.PRIVATE_PROVIDER_LOCK] ?: true,
+            localOnlyPreferred = prefs[Keys.LOCAL_ONLY_PREFERRED] ?: false,
+            voiceName = prefs[Keys.VOICE_NAME] ?: "Atlas",
+            notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
+            developerVerboseLogs = prefs[Keys.DEVELOPER_VERBOSE_LOGS] ?: false,
+        )
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.gravityDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.gravityDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setLanguageCode(code: String) {
+        context.gravityDataStore.edit { it[Keys.LANGUAGE_CODE] = code }
+    }
+
+    suspend fun setStartupSoundEnabled(enabled: Boolean) {
+        context.gravityDataStore.edit { it[Keys.STARTUP_SOUND_ENABLED] = enabled }
+    }
+
+    suspend fun setReducedMotionOverride(enabled: Boolean) {
+        context.gravityDataStore.edit { it[Keys.REDUCED_MOTION_OVERRIDE] = enabled }
+    }
+
+    suspend fun setGlobalAutonomyCap(mode: AutonomyMode) {
+        context.gravityDataStore.edit { it[Keys.GLOBAL_AUTONOMY_CAP] = mode.name }
+    }
+
+    suspend fun setWorkspaceTreeUri(uri: String?, displayName: String) {
+        context.gravityDataStore.edit {
+            if (uri == null) {
+                it.remove(Keys.WORKSPACE_TREE_URI)
+            } else {
+                it[Keys.WORKSPACE_TREE_URI] = uri
+            }
+            it[Keys.WORKSPACE_DISPLAY_NAME] = displayName
+        }
+    }
+
+    suspend fun setAutoMemoryCreation(enabled: Boolean) {
+        context.gravityDataStore.edit { it[Keys.AUTO_MEMORY_CREATION] = enabled }
+    }
+
+    suspend fun setAutoModelRouting(enabled: Boolean) {
+        context.gravityDataStore.edit { it[Keys.AUTO_MODEL_ROUTING] = enabled }
+    }
+
+    suspend fun setPrivateProviderLock(enabled: Boolean) {
+        context.gravityDataStore.edit { it[Keys.PRIVATE_PROVIDER_LOCK] = enabled }
+    }
+
+    suspend fun setLocalOnlyPreferred(enabled: Boolean) {
+        context.gravityDataStore.edit { it[Keys.LOCAL_ONLY_PREFERRED] = enabled }
+    }
+
+    suspend fun setVoiceName(name: String) {
+        context.gravityDataStore.edit { it[Keys.VOICE_NAME] = name }
+    }
+
+    suspend fun setNotificationsEnabled(enabled: Boolean) {
+        context.gravityDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
+    }
+
+    suspend fun setDeveloperVerboseLogs(enabled: Boolean) {
+        context.gravityDataStore.edit { it[Keys.DEVELOPER_VERBOSE_LOGS] = enabled }
+    }
+}

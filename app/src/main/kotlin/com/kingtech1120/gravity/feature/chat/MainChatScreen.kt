@@ -1,0 +1,455 @@
+package com.kingtech1120.gravity.feature.chat
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.kingtech1120.gravity.core.designsystem.components.GravityBadge
+import com.kingtech1120.gravity.core.designsystem.components.GravityButton
+import com.kingtech1120.gravity.core.designsystem.components.GravityCard
+import com.kingtech1120.gravity.core.designsystem.components.GravityEmptyState
+import com.kingtech1120.gravity.core.designsystem.components.GravityIconButton
+import com.kingtech1120.gravity.core.designsystem.components.GravityKsBrandMark
+import com.kingtech1120.gravity.core.designsystem.components.GravityStatusIndicator
+import com.kingtech1120.gravity.core.designsystem.theme.GravityShapes
+import com.kingtech1120.gravity.core.designsystem.theme.GravityTheme
+import com.kingtech1120.gravity.core.designsystem.theme.GravityTypography
+import com.kingtech1120.gravity.core.model.AgentTask
+import com.kingtech1120.gravity.core.model.AgentTaskStatus
+import com.kingtech1120.gravity.core.model.Message
+import com.kingtech1120.gravity.core.model.MessageRole
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun MainChatScreen(
+    uiState: ChatUiState,
+    onOpenDrawer: () -> Unit,
+    onOpenKsProfile: () -> Unit,
+    onOpenLiveMode: () -> Unit,
+    onOpenActivityDetails: () -> Unit,
+    onSendMessage: (String) -> Unit,
+    onPauseTask: () -> Unit,
+    onResumeTask: () -> Unit,
+    onStopTask: () -> Unit,
+) {
+    val colors = GravityTheme.colors
+    var composerText by remember { mutableStateOf("") }
+    var voiceNoticeVisible by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.surface)
+            .safeDrawingPadding()
+            .imePadding(),
+    ) {
+        // Top Bar
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            // Two-line menu button matching Stitch
+            Surface(
+                modifier = Modifier.size(44.dp),
+                shape = CircleShape,
+                color = colors.surfaceElevated,
+                border = BorderStroke(1.dp, colors.border),
+                onClick = onOpenDrawer,
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box(modifier = Modifier.width(16.dp).height(1.8.dp).background(colors.onSurface))
+                    Spacer(Modifier.height(4.dp))
+                    Box(modifier = Modifier.width(11.dp).height(1.8.dp).background(colors.onSurface))
+                }
+            }
+
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = uiState.activeConversationTitle,
+                    style = GravityTypography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                    color = colors.onSurface,
+                )
+                GravityStatusIndicator(
+                    label = uiState.runtimeStatusLabel,
+                    dotColor = colors.electricBlue,
+                )
+            }
+
+            GravityKsBrandMark(
+                size = 40.dp,
+                isAccentActive = false,
+                onClick = onOpenKsProfile,
+            )
+        }
+
+        // Messages or Empty State
+        Box(modifier = Modifier.weight(1f)) {
+            if (uiState.messages.isEmpty()) {
+                GravityEmptyState(
+                    title = "Gravity Agent",
+                    subtitle = "Describe a coding task, inspect AI_Workspace, or configure your providers in Settings.",
+                    icon = Icons.Default.Code,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    items(uiState.messages, key = { it.id }) { msg ->
+                        ChatMessageItem(
+                            message = msg,
+                            onRegenerate = { onSendMessage(msg.content) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // Persistent Agent Task Controls
+        uiState.activeTask?.let { task ->
+            AgentTaskControlBar(
+                task = task,
+                onPause = onPauseTask,
+                onResume = onResumeTask,
+                onStop = onStopTask,
+                onOpenDetails = onOpenActivityDetails,
+            )
+        }
+
+        if (voiceNoticeVisible) {
+            Text(
+                text = "Voice typing engine is scheduled for Phase 4 (v0.4.0-beta).",
+                style = GravityTypography.bodySmall,
+                color = colors.warning,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+        }
+
+        // Bottom Composer
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            shape = GravityShapes.xxl,
+            color = colors.surfaceElevated,
+            border = BorderStroke(1.dp, colors.border),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp)) {
+                    if (composerText.isEmpty()) {
+                        Text(
+                            text = "Message Gravity or describe a task...",
+                            style = GravityTypography.bodyMedium,
+                            color = colors.textMuted,
+                        )
+                    }
+                    BasicTextField(
+                        value = composerText,
+                        onValueChange = { composerText = it },
+                        maxLines = 5,
+                        textStyle = GravityTypography.bodyMedium.copy(color = colors.onSurface),
+                        cursorBrush = SolidColor(colors.electricBlue),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        IconButton(onClick = { /* Attachment sheet placeholder */ }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.Default.Add, contentDescription = "Attach file", tint = colors.textSecondary)
+                        }
+                        IconButton(
+                            onClick = { voiceNoticeVisible = !voiceNoticeVisible },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(Icons.Default.Mic, contentDescription = "Voice typing placeholder", tint = colors.textSecondary)
+                        }
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (composerText.isBlank() && !uiState.isGenerating) {
+                            GravityButton(
+                                text = "Live",
+                                icon = Icons.Default.GraphicEq,
+                                onClick = onOpenLiveMode,
+                            )
+                        } else if (uiState.isGenerating) {
+                            GravityIconButton(
+                                icon = Icons.Default.Stop,
+                                contentDescription = "Stop generation",
+                                tint = colors.error,
+                                onClick = onStopTask,
+                            )
+                        } else {
+                            GravityIconButton(
+                                icon = Icons.AutoMirrored.Filled.Send,
+                                contentDescription = "Send message",
+                                tint = colors.onPrimary,
+                                containerColor = colors.primary,
+                                onClick = {
+                                    val outgoing = composerText
+                                    composerText = ""
+                                    onSendMessage(outgoing)
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatMessageItem(
+    message: Message,
+    onRegenerate: () -> Unit,
+) {
+    val colors = GravityTheme.colors
+    val clipboard = LocalClipboardManager.current
+    val timeLabel = remember(message.timestampEpochMs) {
+        SimpleDateFormat("hh:mm a", Locale.getDefault()).format(Date(message.timestampEpochMs))
+    }
+
+    if (message.role == MessageRole.USER) {
+        Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.End) {
+            Surface(
+                shape = GravityShapes.lg,
+                color = colors.surfaceElevated,
+                border = BorderStroke(1.dp, colors.border),
+            ) {
+                Text(
+                    text = message.content,
+                    style = GravityTypography.bodyMedium,
+                    color = colors.onSurface,
+                    modifier = Modifier.padding(14.dp),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(timeLabel, style = GravityTypography.monoSmall, color = colors.textMuted)
+        }
+    } else {
+        var thinkingExpanded by remember { mutableStateOf(false) }
+
+        Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GravityStatusIndicator(
+                    label = "Gravity • ${message.elapsedLabel ?: "0.1s"}",
+                    dotColor = colors.electricBlue,
+                )
+                message.statusBadge?.let { badge ->
+                    GravityBadge(text = badge)
+                }
+            }
+
+            if (message.thinkingSteps.isNotEmpty()) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { thinkingExpanded = !thinkingExpanded },
+                    shape = GravityShapes.md,
+                    color = colors.surfaceElevated,
+                    border = BorderStroke(1.dp, colors.border),
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Default.Psychology, null, tint = colors.electricBlue, modifier = Modifier.size(16.dp))
+                                Text(
+                                    text = "Thinking & Activity",
+                                    style = GravityTypography.labelLarge,
+                                    color = colors.onSurface,
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "${message.thinkingSteps.size} events",
+                                    style = GravityTypography.monoSmall,
+                                    color = colors.textMuted,
+                                )
+                                Icon(
+                                    imageVector = if (thinkingExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = "Toggle thinking",
+                                    tint = colors.textSecondary,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        AnimatedVisibility(visible = thinkingExpanded) {
+                            Column(
+                                modifier = Modifier.padding(top = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                message.thinkingSteps.forEach { step ->
+                                    Text(
+                                        text = "• ${step.label}",
+                                        style = GravityTypography.bodySmall,
+                                        color = colors.textSecondary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            GravityCard {
+                Text(
+                    text = message.content,
+                    style = GravityTypography.bodyMedium,
+                    color = colors.onSurface,
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.clickable { clipboard.setText(AnnotatedString(message.content)) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Default.ContentCopy, null, tint = colors.textMuted, modifier = Modifier.size(14.dp))
+                    Text("Copy", style = GravityTypography.bodySmall, color = colors.textSecondary)
+                }
+                Row(
+                    modifier = Modifier.clickable(onClick = onRegenerate),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Default.Refresh, null, tint = colors.textMuted, modifier = Modifier.size(14.dp))
+                    Text("Retry", style = GravityTypography.bodySmall, color = colors.textSecondary)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AgentTaskControlBar(
+    task: AgentTask,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    onOpenDetails: () -> Unit,
+) {
+    val colors = GravityTheme.colors
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        shape = GravityShapes.lg,
+        color = colors.surfaceElevated,
+        border = BorderStroke(1.dp, colors.border),
+        onClick = onOpenDetails,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            GravityStatusIndicator(
+                label = "Step ${task.currentStepIndex}/${task.totalSteps} • ${task.status.displayName}",
+                dotColor = if (task.status == AgentTaskStatus.PAUSED) colors.warning else colors.electricBlue,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (task.status == AgentTaskStatus.PAUSED) {
+                    GravityIconButton(
+                        icon = Icons.Default.PlayArrow,
+                        contentDescription = "Resume task",
+                        onClick = onResume,
+                    )
+                } else {
+                    GravityIconButton(
+                        icon = Icons.Default.Pause,
+                        contentDescription = "Pause task",
+                        onClick = onPause,
+                    )
+                }
+                GravityIconButton(
+                    icon = Icons.Default.Stop,
+                    contentDescription = "Stop task",
+                    tint = colors.error,
+                    onClick = onStop,
+                )
+            }
+        }
+    }
+}
