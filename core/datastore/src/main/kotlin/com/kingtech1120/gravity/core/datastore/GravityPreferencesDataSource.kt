@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -14,6 +15,8 @@ import com.kingtech1120.gravity.core.model.AppThemeMode
 import com.kingtech1120.gravity.core.model.AutonomyMode
 import com.kingtech1120.gravity.core.model.ModelRoutingConfig
 import com.kingtech1120.gravity.core.model.ReasoningEffort
+import com.kingtech1120.gravity.core.model.SpeechProcessingMode
+import com.kingtech1120.gravity.core.model.VoiceSettingsConfig
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -55,7 +58,31 @@ data class GravityPreferences(
     val reasoningModelId: String = "",
     val visionModelId: String = "",
     val manualOverrideModelId: String = "",
+    // Voice Engine (v0.7.0-alpha)
+    val voiceEnabled: Boolean = true,
+    val voiceAutoPlayback: Boolean = false,
+    val voiceAutoSubmit: Boolean = false,
+    val voicePushToTalk: Boolean = true,
+    val voiceCloudApproved: Boolean = false,
+    val voiceRetainTranscripts: Boolean = true,
+    val voiceLanguageTag: String = "en-US",
+    val voiceSpeechRate: Float = 1.0f,
+    val voicePitch: Float = 1.0f,
+    val voiceProcessingMode: SpeechProcessingMode = SpeechProcessingMode.SYSTEM_DEFAULT,
 ) {
+    fun toVoiceSettingsConfig(): VoiceSettingsConfig = VoiceSettingsConfig(
+        voiceEnabled = voiceEnabled,
+        autoPlaybackEnabled = voiceAutoPlayback,
+        autoSubmitFinalTranscript = voiceAutoSubmit,
+        pushToTalkEnabled = voicePushToTalk,
+        cloudVoiceApproved = voiceCloudApproved,
+        retainTranscripts = voiceRetainTranscripts,
+        recognitionLanguageTag = voiceLanguageTag,
+        selectedVoiceName = voiceName,
+        speechRate = voiceSpeechRate,
+        pitch = voicePitch,
+        processingMode = voiceProcessingMode,
+    )
     fun toModelRoutingConfig(): ModelRoutingConfig = ModelRoutingConfig(
         automaticRoutingEnabled = autoModelRouting,
         privateProjectProviderLock = privateProviderLock,
@@ -114,6 +141,16 @@ class GravityPreferencesDataSource @Inject constructor(
         val REASONING_MODEL_ID = stringPreferencesKey("reasoning_model_id")
         val VISION_MODEL_ID = stringPreferencesKey("vision_model_id")
         val MANUAL_OVERRIDE_MODEL_ID = stringPreferencesKey("manual_override_model_id")
+        val VOICE_ENABLED = booleanPreferencesKey("voice_enabled")
+        val VOICE_AUTO_PLAYBACK = booleanPreferencesKey("voice_auto_playback")
+        val VOICE_AUTO_SUBMIT = booleanPreferencesKey("voice_auto_submit")
+        val VOICE_PUSH_TO_TALK = booleanPreferencesKey("voice_push_to_talk")
+        val VOICE_CLOUD_APPROVED = booleanPreferencesKey("voice_cloud_approved")
+        val VOICE_RETAIN_TRANSCRIPTS = booleanPreferencesKey("voice_retain_transcripts")
+        val VOICE_LANGUAGE_TAG = stringPreferencesKey("voice_language_tag")
+        val VOICE_SPEECH_RATE = floatPreferencesKey("voice_speech_rate")
+        val VOICE_PITCH = floatPreferencesKey("voice_pitch")
+        val VOICE_PROCESSING_MODE = stringPreferencesKey("voice_processing_mode")
     }
 
     val preferences: Flow<GravityPreferences> = context.gravityDataStore.data.map { prefs ->
@@ -148,6 +185,18 @@ class GravityPreferencesDataSource @Inject constructor(
             reasoningModelId = prefs[Keys.REASONING_MODEL_ID] ?: "",
             visionModelId = prefs[Keys.VISION_MODEL_ID] ?: "",
             manualOverrideModelId = prefs[Keys.MANUAL_OVERRIDE_MODEL_ID] ?: "",
+            voiceEnabled = prefs[Keys.VOICE_ENABLED] ?: true,
+            voiceAutoPlayback = prefs[Keys.VOICE_AUTO_PLAYBACK] ?: false,
+            voiceAutoSubmit = prefs[Keys.VOICE_AUTO_SUBMIT] ?: false,
+            voicePushToTalk = prefs[Keys.VOICE_PUSH_TO_TALK] ?: true,
+            voiceCloudApproved = prefs[Keys.VOICE_CLOUD_APPROVED] ?: false,
+            voiceRetainTranscripts = prefs[Keys.VOICE_RETAIN_TRANSCRIPTS] ?: true,
+            voiceLanguageTag = prefs[Keys.VOICE_LANGUAGE_TAG] ?: "en-US",
+            voiceSpeechRate = prefs[Keys.VOICE_SPEECH_RATE] ?: 1.0f,
+            voicePitch = prefs[Keys.VOICE_PITCH] ?: 1.0f,
+            voiceProcessingMode = prefs[Keys.VOICE_PROCESSING_MODE]?.let {
+                runCatching { SpeechProcessingMode.valueOf(it) }.getOrNull()
+            } ?: SpeechProcessingMode.SYSTEM_DEFAULT,
         )
     }
 
@@ -208,5 +257,25 @@ class GravityPreferencesDataSource @Inject constructor(
 
     suspend fun resetModelRouting() {
         setModelSelectionPolicy(ModelRoutingConfig())
+    }
+
+    suspend fun setVoiceSettings(config: VoiceSettingsConfig) {
+        context.gravityDataStore.edit {
+            it[Keys.VOICE_ENABLED] = config.voiceEnabled
+            it[Keys.VOICE_AUTO_PLAYBACK] = config.autoPlaybackEnabled
+            it[Keys.VOICE_AUTO_SUBMIT] = config.autoSubmitFinalTranscript
+            it[Keys.VOICE_PUSH_TO_TALK] = config.pushToTalkEnabled
+            it[Keys.VOICE_CLOUD_APPROVED] = config.cloudVoiceApproved
+            it[Keys.VOICE_RETAIN_TRANSCRIPTS] = config.retainTranscripts
+            it[Keys.VOICE_LANGUAGE_TAG] = config.recognitionLanguageTag
+            it[Keys.VOICE_NAME] = config.selectedVoiceName
+            it[Keys.VOICE_SPEECH_RATE] = config.speechRate
+            it[Keys.VOICE_PITCH] = config.pitch
+            it[Keys.VOICE_PROCESSING_MODE] = config.processingMode.name
+        }
+    }
+
+    suspend fun resetVoiceSettings() {
+        setVoiceSettings(VoiceSettingsConfig())
     }
 }

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kingtech1120.gravity.core.agent.AgentConnection
 import com.kingtech1120.gravity.core.agent.HermesGatewayRuntime
+import com.kingtech1120.gravity.core.agent.VoiceEngine
 import com.kingtech1120.gravity.core.database.ProviderRepository
 import com.kingtech1120.gravity.core.datastore.GravityPreferences
 import com.kingtech1120.gravity.core.datastore.GravityPreferencesDataSource
@@ -17,6 +18,7 @@ import com.kingtech1120.gravity.core.model.ProviderConfig
 import com.kingtech1120.gravity.core.model.ProviderHealth
 import com.kingtech1120.gravity.core.model.ProviderKind
 import com.kingtech1120.gravity.core.model.RuntimeProfile
+import com.kingtech1120.gravity.core.model.VoiceSettingsConfig
 import com.kingtech1120.gravity.core.model.WorkspaceConfig
 import com.kingtech1120.gravity.core.security.AndroidKeystoreCredentialRepository
 import com.kingtech1120.gravity.core.security.CredentialRepository
@@ -46,6 +48,7 @@ class SettingsViewModel @Inject constructor(
     private val providerRepository: ProviderRepository,
     private val credentialRepository: CredentialRepository,
     private val agentConnection: AgentConnection,
+    private val voiceEngine: VoiceEngine,
 ) : ViewModel() {
 
     private val hermesHealthMessage = MutableStateFlow<String?>(null)
@@ -216,6 +219,19 @@ class SettingsViewModel @Inject constructor(
 
     fun resetModelRouting() {
         viewModelScope.launch { preferencesDataSource.resetModelRouting() }
+    }
+
+    fun saveVoiceSettings(config: VoiceSettingsConfig) {
+        viewModelScope.launch { preferencesDataSource.setVoiceSettings(config) }
+    }
+
+    fun resetVoiceSettings() {
+        viewModelScope.launch { preferencesDataSource.resetVoiceSettings() }
+    }
+
+    fun testVoiceSynthesis() {
+        val current = uiState.value.prefs.toVoiceSettingsConfig()
+        voiceEngine.speakResponse("Gravity voice synthesis is operational.", current)
     }
 
     fun deleteProvider(id: String) {

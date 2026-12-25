@@ -20,6 +20,7 @@ import com.kingtech1120.gravity.feature.chat.ChatViewModel
 import com.kingtech1120.gravity.feature.chat.GravityDrawerContent
 import com.kingtech1120.gravity.feature.chat.MainChatScreen
 import com.kingtech1120.gravity.feature.device.DeviceControlScreen
+import com.kingtech1120.gravity.feature.live.GravityLiveScreen
 import com.kingtech1120.gravity.feature.memory.PersistentMemoryScreen
 import com.kingtech1120.gravity.feature.models.ModelsRoutingScreen
 import com.kingtech1120.gravity.feature.onboarding.OnboardingScreen
@@ -29,7 +30,6 @@ import com.kingtech1120.gravity.feature.settings.SettingsDetailScreen
 import com.kingtech1120.gravity.feature.settings.SettingsHubScreen
 import com.kingtech1120.gravity.feature.skills.SkillsLibraryScreen
 import com.kingtech1120.gravity.feature.splash.KingTechSplashScreen
-import com.kingtech1120.gravity.feature.workspace.GravityLiveScreen
 import com.kingtech1120.gravity.feature.workspace.WorkspaceEditorScreen
 import kotlinx.coroutines.launch
 
@@ -139,6 +139,9 @@ fun GravityNavHost() {
                     onPauseTask = chatViewModel::pauseActiveTask,
                     onResumeTask = chatViewModel::resumeActiveTask,
                     onStopTask = chatViewModel::stopActiveTask,
+                    onStartVoiceInput = chatViewModel::startVoiceListening,
+                    onStopVoiceInput = chatViewModel::stopVoiceListening,
+                    onCancelVoiceInput = chatViewModel::cancelVoiceSession,
                 )
             }
         }
@@ -195,7 +198,15 @@ fun GravityNavHost() {
         }
 
         composable(GravityDestinations.LIVE) {
-            GravityLiveScreen(onBack = { navController.popBackStack() })
+            GravityLiveScreen(
+                voiceState = chatState.voiceState,
+                isAgentProcessing = chatState.isGenerating,
+                onStartListening = chatViewModel::startVoiceListening,
+                onStopListening = chatViewModel::stopVoiceListening,
+                onToggleMute = chatViewModel::toggleVoiceMute,
+                onInterruptAndStop = chatViewModel::cancelVoiceSession,
+                onBack = { navController.popBackStack() },
+            )
         }
 
         composable(GravityDestinations.MODELS_ROUTING) {

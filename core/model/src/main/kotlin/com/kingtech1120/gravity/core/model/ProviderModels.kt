@@ -40,6 +40,9 @@ enum class TaskType(val displayName: String) {
     REVIEW("Code review"),
     LARGE_CONTEXT("Large codebase analysis"),
     VISION("UI / Vision analysis"),
+    TRANSCRIPTION("Audio transcription"),
+    SPEECH_SYNTHESIS("Speech synthesis"),
+    REALTIME_VOICE("Realtime voice conversation"),
 }
 
 @Serializable
@@ -50,6 +53,9 @@ data class ModelCapabilities(
     val supportsVision: Boolean = false,
     val supportsReasoning: Boolean = false,
     val supportsStreaming: Boolean = true,
+    val supportsAudioInput: Boolean = false,
+    val supportsAudioOutput: Boolean = false,
+    val supportsRealtimeVoice: Boolean = false,
     val isFastLowCost: Boolean = false,
     val codingScore: Int = 70,
     val reasoningScore: Int = 70,

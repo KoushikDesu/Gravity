@@ -21,6 +21,8 @@ import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,6 +49,7 @@ import com.kingtech1120.gravity.core.model.AppLanguage
 import com.kingtech1120.gravity.core.model.AppThemeMode
 import com.kingtech1120.gravity.core.model.AutonomyMode
 import com.kingtech1120.gravity.core.model.ReasoningEffort
+import com.kingtech1120.gravity.core.model.SpeechProcessingMode
 
 @Composable
 fun SettingsDetailScreen(
@@ -437,26 +440,69 @@ fun SettingsDetailScreen(
                 }
 
                 "voice" -> {
+                    val voiceConfig = uiState.prefs.toVoiceSettingsConfig()
+                    ToggleCard(
+                        title = "Voice features enabled",
+                        subtitle = "Allow push-to-talk dictation, Jarvis Live mode, and TextToSpeech.",
+                        checked = voiceConfig.voiceEnabled,
+                        onCheckedChange = { viewModel.saveVoiceSettings(voiceConfig.copy(voiceEnabled = it)) },
+                    )
+                    ToggleCard(
+                        title = "Automatic response playback",
+                        subtitle = "Speak concise summaries of assistant replies (code blocks and secrets are omitted).",
+                        checked = voiceConfig.autoPlaybackEnabled,
+                        onCheckedChange = { viewModel.saveVoiceSettings(voiceConfig.copy(autoPlaybackEnabled = it)) },
+                    )
+                    ToggleCard(
+                        title = "Auto-submit final transcript",
+                        subtitle = "When disabled, recognized speech populates the composer for review before sending.",
+                        checked = voiceConfig.autoSubmitFinalTranscript,
+                        onCheckedChange = { viewModel.saveVoiceSettings(voiceConfig.copy(autoSubmitFinalTranscript = it)) },
+                    )
+                    ToggleCard(
+                        title = "Cloud voice recognition approval",
+                        subtitle = "Required if on-device recognition is unavailable. Private projects block cloud voice unless approved.",
+                        checked = voiceConfig.cloudVoiceApproved,
+                        onCheckedChange = { viewModel.saveVoiceSettings(voiceConfig.copy(cloudVoiceApproved = it)) },
+                    )
+                    GravityCard {
+                        Text("Processing mode", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(8.dp))
+                        SpeechProcessingMode.entries.forEach { mode ->
+                            GravityButton(
+                                text = mode.displayName,
+                                isPrimary = voiceConfig.processingMode == mode,
+                                onClick = { viewModel.saveVoiceSettings(voiceConfig.copy(processingMode = mode)) },
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            )
+                        }
+                    }
+                    GravityCard {
+                        Text("Speech rate: ${String.format("%.1fx", voiceConfig.speechRate)}", style = GravityTypography.monoSmall, color = colors.onSurface)
+                        Slider(
+                            value = voiceConfig.speechRate,
+                            onValueChange = { viewModel.saveVoiceSettings(voiceConfig.copy(speechRate = it)) },
+                            valueRange = 0.5f..2.0f,
+                            colors = SliderDefaults.colors(thumbColor = colors.electricBlue, activeTrackColor = colors.electricBlue),
+                        )
+                        Text("Pitch: ${String.format("%.1fx", voiceConfig.pitch)}", style = GravityTypography.monoSmall, color = colors.onSurface)
+                        Slider(
+                            value = voiceConfig.pitch,
+                            onValueChange = { viewModel.saveVoiceSettings(voiceConfig.copy(pitch = it)) },
+                            valueRange = 0.5f..2.0f,
+                            colors = SliderDefaults.colors(thumbColor = colors.electricBlue, activeTrackColor = colors.electricBlue),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GravityButton(text = "Test voice", onClick = viewModel::testVoiceSynthesis, modifier = Modifier.weight(1f))
+                            GravityButton(text = "Reset", isPrimary = false, isDestructive = true, onClick = viewModel::resetVoiceSettings, modifier = Modifier.weight(1f))
+                        }
+                    }
                     ToggleCard(
                         title = "Startup sound",
                         subtitle = "Original synthesized chime during King Tech 1120 launch sequence.",
                         checked = uiState.prefs.startupSoundEnabled,
                         onCheckedChange = viewModel::setStartupSound,
                     )
-                    GravityCard {
-                        Text("Voice profile (Phase 4)", style = GravityTypography.labelLarge, color = colors.onSurface)
-                        Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Atlas", "Nova", "Echo").forEach { voice ->
-                                GravityButton(
-                                    text = voice,
-                                    isPrimary = uiState.prefs.voiceName == voice,
-                                    onClick = { viewModel.setVoiceName(voice) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
                 }
 
                 "developer_options" -> {

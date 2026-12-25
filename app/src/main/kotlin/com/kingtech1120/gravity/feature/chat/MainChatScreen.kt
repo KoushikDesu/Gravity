@@ -1,5 +1,9 @@
 package com.kingtech1120.gravity.feature.chat
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -24,12 +28,12 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -41,18 +45,20 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.kingtech1120.gravity.core.designsystem.components.GravityBadge
 import com.kingtech1120.gravity.core.designsystem.components.GravityButton
 import com.kingtech1120.gravity.core.designsystem.components.GravityCard
@@ -67,6 +73,7 @@ import com.kingtech1120.gravity.core.model.AgentTask
 import com.kingtech1120.gravity.core.model.AgentTaskStatus
 import com.kingtech1120.gravity.core.model.Message
 import com.kingtech1120.gravity.core.model.MessageRole
+import com.kingtech1120.gravity.core.model.VoiceSessionStatus
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -82,10 +89,26 @@ fun MainChatScreen(
     onPauseTask: () -> Unit,
     onResumeTask: () -> Unit,
     onStopTask: () -> Unit,
+    onStartVoiceInput: () -> Unit = {},
+    onStopVoiceInput: () -> Unit = {},
+    onCancelVoiceInput: () -> Unit = {},
 ) {
     val colors = GravityTheme.colors
+    val context = LocalContext.current
     var composerText by remember { mutableStateOf("") }
-    var voiceNoticeVisible by remember { mutableStateOf(false) }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) onStartVoiceInput()
+    }
+
+    LaunchedEffect(uiState.voiceState.finalTranscript) {
+        val transcript = uiState.voiceState.finalTranscript
+        if (transcript.isNotBlank()) {
+            composerText = if (composerText.isBlank()) transcript else "$composerText $transcript"
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -177,11 +200,41 @@ fun MainChatScreen(
             )
         }
 
-        if (voiceNoticeVisible) {
+        val voiceActive = uiState.voiceState.status == VoiceSessionStatus.LISTENING ||
+            uiState.voiceState.status == VoiceSessionStatus.TRANSCRIBING
+        if (voiceActive) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = GravityShapes.md,
+                color = colors.accentContainer,
+                border = BorderStroke(1.dp, colors.electricBlue),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = uiState.voiceState.partialTranscript.ifBlank { "Listening..." },
+                        style = GravityTypography.bodySmall,
+                        color = colors.onAccentContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    IconButton(onClick = onStopVoiceInput, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Stop, contentDescription = "Stop listening", tint = colors.electricBlue)
+                    }
+                    IconButton(onClick = onCancelVoiceInput, modifier = Modifier.size(32.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Cancel voice", tint = colors.error)
+                    }
+                }
+            }
+        } else if (uiState.voiceState.status == VoiceSessionStatus.ERROR && !uiState.voiceState.errorMessage.isNullOrBlank()) {
             Text(
-                text = "Voice typing engine is scheduled for Phase 4 (v0.4.0-beta).",
+                text = uiState.voiceState.errorMessage!!,
                 style = GravityTypography.bodySmall,
-                color = colors.warning,
+                color = colors.error,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
         }
@@ -226,10 +279,24 @@ fun MainChatScreen(
                             Icon(Icons.Default.Add, contentDescription = "Attach file", tint = colors.textSecondary)
                         }
                         IconButton(
-                            onClick = { voiceNoticeVisible = !voiceNoticeVisible },
+                            onClick = {
+                                if (voiceActive) {
+                                    onStopVoiceInput()
+                                } else {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context,
+                                        Manifest.permission.RECORD_AUDIO,
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) onStartVoiceInput() else micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                }
+                            },
                             modifier = Modifier.size(36.dp),
                         ) {
-                            Icon(Icons.Default.Mic, contentDescription = "Voice typing placeholder", tint = colors.textSecondary)
+                            Icon(
+                                Icons.Default.Mic,
+                                contentDescription = "Voice typing",
+                                tint = if (voiceActive) colors.electricBlue else colors.textSecondary,
+                            )
                         }
                     }
 

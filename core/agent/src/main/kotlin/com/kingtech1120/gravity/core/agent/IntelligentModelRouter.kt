@@ -292,6 +292,15 @@ class IntelligentModelRouter @Inject constructor(
                 if (model.id == routingConfig.codingModelId) score += 50
                 score += model.capabilities.codingScore / 2
             }
+            TaskType.TRANSCRIPTION -> {
+                if (model.capabilities.supportsAudioInput) score += 60
+            }
+            TaskType.SPEECH_SYNTHESIS -> {
+                if (model.capabilities.supportsAudioOutput) score += 60
+            }
+            TaskType.REALTIME_VOICE -> {
+                if (model.capabilities.supportsRealtimeVoice) score += 70
+            }
         }
         return score
     }

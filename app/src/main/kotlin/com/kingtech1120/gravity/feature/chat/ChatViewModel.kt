@@ -9,6 +9,7 @@ import com.kingtech1120.gravity.core.agent.ContextManager
 import com.kingtech1120.gravity.core.agent.IntelligentModelRouter
 import com.kingtech1120.gravity.core.agent.MultiProviderGateway
 import com.kingtech1120.gravity.core.agent.ProviderStreamEvent
+import com.kingtech1120.gravity.core.agent.VoiceEngine
 import com.kingtech1120.gravity.core.database.ConversationRepository
 import com.kingtech1120.gravity.core.database.PermissionRepository
 import com.kingtech1120.gravity.core.database.ProjectRepository
@@ -26,6 +27,9 @@ import com.kingtech1120.gravity.core.model.ModelExecutionContext
 import com.kingtech1120.gravity.core.model.PermissionScope
 import com.kingtech1120.gravity.core.model.TaskType
 import com.kingtech1120.gravity.core.model.ThinkingStep
+import com.kingtech1120.gravity.core.model.VoicePrivacyPolicy
+import com.kingtech1120.gravity.core.model.VoiceSessionState
+import com.kingtech1120.gravity.core.model.VoiceSessionStatus
 import com.kingtech1120.gravity.core.model.WorkspaceConfig
 import com.kingtech1120.gravity.core.storage.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -57,6 +61,7 @@ data class ChatUiState(
     val runtimeStatus: AgentRuntimeStatus = AgentRuntimeStatus.DISCONNECTED,
     val runtimeStatusLabel: String = "Hermes • Disconnected",
     val activityLog: List<AgentEvent> = emptyList(),
+    val voiceState: VoiceSessionState = VoiceSessionState(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -72,6 +77,7 @@ class ChatViewModel @Inject constructor(
     private val modelRouter: IntelligentModelRouter,
     private val contextManager: ContextManager,
     private val multiProviderGateway: MultiProviderGateway,
+    private val voiceEngine: VoiceEngine,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -103,6 +109,7 @@ class ChatViewModel @Inject constructor(
         isGenerating,
         agentRuntime.status,
         activityLog,
+        voiceEngine.state,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val conversations = values[0] as List<Conversation>
@@ -118,6 +125,7 @@ class ChatViewModel @Inject constructor(
         val status = values[8] as AgentRuntimeStatus
         @Suppress("UNCHECKED_CAST")
         val events = values[9] as List<AgentEvent>
+        val vState = values[10] as VoiceSessionState
 
         val effectiveId = selectedId ?: conversations.firstOrNull()?.id
         val title = conversations.firstOrNull { it.id == effectiveId }?.title ?: "Gravity Agent"
@@ -141,6 +149,7 @@ class ChatViewModel @Inject constructor(
             runtimeStatus = status,
             runtimeStatusLabel = "Hermes • ${status.displayName}",
             activityLog = events,
+            voiceState = vState,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -510,6 +519,34 @@ class ChatViewModel @Inject constructor(
             }
             isGenerating.value = false
             activeTask.value = null
+        }
+    }
+
+    fun startVoiceListening() {
+        viewModelScope.launch {
+            val prefs = preferencesDataSource.preferences.first()
+            val convId = activeConversationId.value
+            val activeProjectId = uiState.value.conversations.firstOrNull { it.id == convId }?.projectId ?: "default"
+            val policy = permissionRepository.observePolicy(activeProjectId).first()
+            voiceEngine.startListening(
+                config = prefs.toVoiceSettingsConfig(),
+                privacy = VoicePrivacyPolicy(
+                    voiceEnabled = prefs.voiceEnabled,
+                    cloudVoiceApproved = prefs.voiceCloudApproved,
+                    privacyMode = policy.privacyMode,
+                ),
+            )
+        }
+    }
+
+    fun stopVoiceListening() = voiceEngine.stopListening()
+    fun cancelVoiceSession() = voiceEngine.interruptAndCancel()
+    fun toggleVoiceMute() = voiceEngine.toggleMute()
+
+    fun speakMessage(text: String) {
+        viewModelScope.launch {
+            val prefs = preferencesDataSource.preferences.first()
+            voiceEngine.speakResponse(text, prefs.toVoiceSettingsConfig())
         }
     }
 
