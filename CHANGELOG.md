@@ -2,16 +2,19 @@
 
 All notable changes to **Gravity** (by **King Tech 1120**) are documented in this file.
 
-## [v0.4.0-alpha] - Persistent Memory, Skills, Project Instructions & Multi-Agent Orchestration
+## [v0.5.0-alpha] - Workspace Engine, Code Editor, Diff Viewer, Terminal & JGit
 
 ### Added
-- **Agent Intelligence Research (`docs/AGENT_INTELLIGENCE.md`):** Documented memory, `AGENTS.md`/`CLAUDE.md`/`GRAVITY.md`, `SKILL.md`, multi-agent orchestration, and Model Context Protocol (MCP) architecture decisions.
-- **Persistent Memory & Secret Filtering (`MemoryCompactionManager`, `SecretRedactionFilter`):** Room-backed memory persistence across restarts with pinning, editing, scoped clearing, Private-project isolation, and automatic redaction of API keys/tokens/secrets.
-- **Project Instructions Precedence (`InstructionPrecedenceResolver`):** Resolves `GRAVITY.md` > `AGENTS.md` > `CLAUDE.md` by closest directory depth alongside Global Settings while keeping Mandatory Security Policy non-overridable.
-- **Gravity Skills System (`SkillParser`, `BuiltInSkillsCatalog`, `SkillsLibraryScreen`):** Supports Markdown `SKILL.md` import/export, 9 built-in starter skills, custom skill creation/deletion, and untrusted-import sandboxing (`IMPORTED_UNTRUSTED` cannot grant permissions).
-- **Multi-Agent Orchestration & Shared Task Board (`GravityAgentOrchestrator`, `TaskBoardRepository`, `AgentIntelligenceScreen`):** Specialist roles (`Lead`, `Architect`, `Developer`, `Debugger`, `Reviewer`, `Tester`, `Research`, `Documentation`), bounded execution (`maxConcurrentAgents`, `maxDelegationDepth`, `tokenBudget`), DFS cycle detection, and cancellation propagation.
-- **MCP Preparation (`McpModels.kt`, `McpClientTransport`):** Typed interfaces for `stdio` and `Streamable HTTP` MCP servers gated by `PermissionEvaluator`.
-- **Tests:** Added `AgentIntelligenceTests` covering secret filtering, instruction precedence, skill parsing, untrusted skill handling, cycle detection, and delegation limits.
+- **Workspace Research (`docs/WORKSPACE_ENGINE.md`):** Evaluated SAF, Termux `RUN_COMMAND`, JGit vs libgit2, and native Compose vs Monaco/CodeMirror.
+- **Workspace & Filesystem Engine (`ProjectWorkspaceEngine`, `WorkspacePathGuard`):** Multi-project and `temp_workspace` support, expandable explorer, search, atomic writes with `.gravity_backups/` snapshots, SHA-256 conflict detection, unified diff generation, and path traversal/symlink escape protection.
+- **Native Compose Code Editor & Diff Viewer (`WorkspaceAndToolsScreens.kt`, `WorkspaceViewModel.kt`):** Adaptive phone/tablet layout with line numbers, undo/redo, find & replace, unsaved indicators, save/discard, and color-coded unified diff view.
+- **Terminal Engine (`TerminalEngine`, `TermuxAdapter`, `SshExecutionAdapter`):** Permission-gated sandbox execution with bounded timeouts, output truncation, secret redaction, Termux `RUN_COMMAND` intent integration (`AndroidManifest.xml` `<queries>` + `com.termux.permission.RUN_COMMAND`), and strict SSH host-key fingerprint validation.
+- **JGit Engine (`GitEngine`):** Pure-JVM/ART Git repository init, status, stage, unstage, commit, branch list/create/checkout, log, diff, and clone support.
+- **Prompt 07 Contracts (`BrowserAndDeviceContracts.kt`):** Extensible permission-gated interfaces for localhost/browser inspection and Android app testing.
+- **Tests:** Added `WorkspaceAndGitEngineTests` covering path traversal prevention, diff/SHA-256 conflict detection, JGit init/stage/commit/log, SSH host-key validation, and terminal redaction/truncation.
+
+## [v0.4.0-alpha] - Persistent Memory, Skills, Project Instructions & Multi-Agent Orchestration
+- Added `docs/AGENT_INTELLIGENCE.md`, `MemoryCompactionManager`, `SecretRedactionFilter`, `InstructionPrecedenceResolver`, `SkillParser`, `BuiltInSkillsCatalog`, `GravityAgentOrchestrator`, `TaskBoardRepository`, `SkillsLibraryScreen`, `AgentIntelligenceScreen`, and `McpClientTransport`.
 
 ## [v0.3.0-alpha] - Intelligent Model Routing & Multi-Provider Gateway
 - Added `docs/MODEL_ROUTING.md`, `IntelligentModelRouter`, `MultiProviderGateway`, `ProviderHealthTracker`, `ContextManager`, multi-key provider management, and `DeviceCapabilityModels`.
