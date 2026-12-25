@@ -5,9 +5,14 @@ import androidx.lifecycle.viewModelScope
 import com.kingtech1120.gravity.core.agent.AgentRequest
 import com.kingtech1120.gravity.core.agent.AgentRuntime
 import com.kingtech1120.gravity.core.agent.AgentSession
+import com.kingtech1120.gravity.core.agent.ContextManager
+import com.kingtech1120.gravity.core.agent.IntelligentModelRouter
+import com.kingtech1120.gravity.core.agent.MultiProviderGateway
+import com.kingtech1120.gravity.core.agent.ProviderStreamEvent
 import com.kingtech1120.gravity.core.database.ConversationRepository
 import com.kingtech1120.gravity.core.database.PermissionRepository
 import com.kingtech1120.gravity.core.database.ProjectRepository
+import com.kingtech1120.gravity.core.database.ProviderRepository
 import com.kingtech1120.gravity.core.datastore.GravityPreferencesDataSource
 import com.kingtech1120.gravity.core.model.AgentEvent
 import com.kingtech1120.gravity.core.model.AgentRuntimeStatus
@@ -17,8 +22,9 @@ import com.kingtech1120.gravity.core.model.ApprovalResult
 import com.kingtech1120.gravity.core.model.Conversation
 import com.kingtech1120.gravity.core.model.Message
 import com.kingtech1120.gravity.core.model.MessageRole
-import com.kingtech1120.gravity.core.model.PermissionPolicy
+import com.kingtech1120.gravity.core.model.ModelExecutionContext
 import com.kingtech1120.gravity.core.model.PermissionScope
+import com.kingtech1120.gravity.core.model.TaskType
 import com.kingtech1120.gravity.core.model.ThinkingStep
 import com.kingtech1120.gravity.core.model.WorkspaceConfig
 import com.kingtech1120.gravity.core.storage.WorkspaceRepository
@@ -59,9 +65,13 @@ class ChatViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val projectRepository: ProjectRepository,
     private val permissionRepository: PermissionRepository,
+    private val providerRepository: ProviderRepository,
     private val workspaceRepository: WorkspaceRepository,
     private val preferencesDataSource: GravityPreferencesDataSource,
     private val agentRuntime: AgentRuntime,
+    private val modelRouter: IntelligentModelRouter,
+    private val contextManager: ContextManager,
+    private val multiProviderGateway: MultiProviderGateway,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -213,8 +223,129 @@ class ChatViewModel @Inject constructor(
             val prefs = preferencesDataSource.preferences.first()
             val activeProjectId = uiState.value.conversations.firstOrNull { it.id == convId }?.projectId ?: "default"
             val policy = permissionRepository.observePolicy(activeProjectId).first()
+            val providers = providerRepository.observeProviders().first()
+
+            val estimatedInput = contextManager.estimateMessagesTokens(historyPairs) + contextManager.estimateTokens(text)
+            val routeDecision = modelRouter.route(
+                context = ModelExecutionContext(
+                    taskType = inferTaskType(text),
+                    privacyMode = policy.privacyMode,
+                    estimatedInputTokens = estimatedInput,
+                ),
+                routingConfig = prefs.toModelRoutingConfig(),
+                providers = providers,
+            )
 
             isGenerating.value = true
+            val assistantMsgId = UUID.randomUUID().toString()
+            val steps = mutableListOf<ThinkingStep>()
+            val buffer = StringBuilder()
+            var finalStatusBadge = "Streaming"
+            val startedMs = System.currentTimeMillis()
+
+            // Route via MultiProviderGateway when direct provider accounts are configured
+            if (routeDecision != null) {
+                val taskId = "route-${UUID.randomUUID()}"
+                val candidates = listOf(routeDecision.model to routeDecision.provider) + routeDecision.fallbackChain
+                val assembled = contextManager.assembleContext(
+                    systemInstructions = prefs.agentSystemInstructions,
+                    history = historyPairs,
+                    currentPrompt = text,
+                    contextWindowTokens = routeDecision.model.capabilities.contextWindowTokens,
+                )
+
+                steps.add(ThinkingStep(UUID.randomUUID().toString(), routeDecision.selectionReason, status = AgentTaskStatus.PLANNING))
+                steps.add(
+                    ThinkingStep(
+                        UUID.randomUUID().toString(),
+                        "Context assembled: ~${assembled.estimatedTokens} tokens (${assembled.trimmedMessageCount} trimmed)",
+                        status = AgentTaskStatus.PLANNING,
+                    ),
+                )
+
+                activeTask.value = AgentTask(
+                    id = taskId,
+                    conversationId = convId,
+                    projectId = activeProjectId,
+                    objective = text,
+                    currentStepIndex = 1,
+                    totalSteps = 2,
+                    status = AgentTaskStatus.EXECUTING,
+                    modelName = routeDecision.model.displayName,
+                    providerName = routeDecision.provider.name,
+                    tokenCount = assembled.estimatedTokens,
+                    steps = steps.toList(),
+                )
+
+                sessionJob?.cancel()
+                sessionJob = launch {
+                    multiProviderGateway.streamWithFallback(
+                        candidates = candidates,
+                        messages = assembled.messages,
+                    ).collect { evt ->
+                        when (evt) {
+                            is ProviderStreamEvent.TextDelta -> {
+                                buffer.append(evt.chunk)
+                                streamingMessage.value = Message(
+                                    id = assistantMsgId,
+                                    conversationId = convId,
+                                    role = MessageRole.ASSISTANT,
+                                    content = buffer.toString(),
+                                    timestampEpochMs = System.currentTimeMillis(),
+                                    elapsedLabel = String.format("%.1fs", (System.currentTimeMillis() - startedMs) / 1000.0),
+                                    statusBadge = routeDecision.model.displayName,
+                                    thinkingSteps = steps.toList(),
+                                )
+                            }
+                            is ProviderStreamEvent.FallbackTriggered -> {
+                                val fbEvent = AgentEvent.ModelFallback(
+                                    taskId = taskId,
+                                    fromModel = evt.fromModel,
+                                    toModel = evt.toModel,
+                                    reason = evt.reason,
+                                    timestampEpochMs = System.currentTimeMillis(),
+                                )
+                                activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
+                                steps.add(
+                                    ThinkingStep(
+                                        UUID.randomUUID().toString(),
+                                        "Fallback: ${evt.fromModel} -> ${evt.toModel} (${evt.reason})",
+                                        status = AgentTaskStatus.RUNNING,
+                                    ),
+                                )
+                            }
+                            is ProviderStreamEvent.Completed -> {
+                                finalStatusBadge = evt.modelId
+                                activeTask.value = null
+                            }
+                            is ProviderStreamEvent.Failed -> {
+                                if (buffer.isEmpty()) buffer.append(evt.error.message)
+                                finalStatusBadge = "Error"
+                                steps.add(ThinkingStep(UUID.randomUUID().toString(), evt.error.message, status = AgentTaskStatus.FAILED))
+                                activeTask.value = null
+                            }
+                        }
+                    }
+
+                    val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
+                    streamingMessage.value = null
+                    conversationRepository.addMessage(
+                        Message(
+                            id = assistantMsgId,
+                            conversationId = convId,
+                            role = MessageRole.ASSISTANT,
+                            content = buffer.toString().ifBlank { "No response received." },
+                            timestampEpochMs = System.currentTimeMillis(),
+                            elapsedLabel = String.format("%.1fs", elapsedSec),
+                            statusBadge = finalStatusBadge,
+                            thinkingSteps = steps.toList(),
+                        ),
+                    )
+                    isGenerating.value = false
+                }
+                return@launch
+            }
+
             val session = agentRuntime.startSession(
                 AgentRequest(
                     conversationId = convId,
@@ -226,12 +357,6 @@ class ChatViewModel @Inject constructor(
                 ),
             )
             activeSession = session
-
-            val assistantMsgId = UUID.randomUUID().toString()
-            val steps = mutableListOf<ThinkingStep>()
-            val buffer = StringBuilder()
-            var finalStatusBadge = "Streaming"
-            val startedMs = System.currentTimeMillis()
 
             sessionJob?.cancel()
             sessionJob = launch {
@@ -385,6 +510,18 @@ class ChatViewModel @Inject constructor(
             }
             isGenerating.value = false
             activeTask.value = null
+        }
+    }
+
+    private fun inferTaskType(prompt: String): TaskType {
+        val lower = prompt.lowercase()
+        return when {
+            lower.contains("architecture") || lower.contains("design") || lower.contains("plan") -> TaskType.PLANNING
+            lower.contains("debug") || lower.contains("error") || lower.contains("crash") || lower.contains("fix") -> TaskType.DEBUGGING
+            lower.contains("review") || lower.contains("audit") -> TaskType.REVIEW
+            lower.contains("screenshot") || lower.contains("ui") || lower.contains("image") -> TaskType.VISION
+            prompt.length < 40 && !lower.contains("code") -> TaskType.QUICK_CHAT
+            else -> TaskType.CODING
         }
     }
 }

@@ -20,6 +20,7 @@ import com.kingtech1120.gravity.core.model.Project
 import com.kingtech1120.gravity.core.model.ProjectPrivacyMode
 import com.kingtech1120.gravity.core.model.ProviderConfig
 import com.kingtech1120.gravity.core.model.ProviderHealth
+import com.kingtech1120.gravity.core.model.ProviderKind
 import com.kingtech1120.gravity.core.model.SkillMetadata
 import com.kingtech1120.gravity.core.model.ThinkingStep
 import kotlinx.coroutines.flow.Flow
@@ -319,23 +320,35 @@ private fun PermissionAuditEvent.toEntity() = PermissionAuditEventEntity(
 private fun ProviderConfigEntity.toDomain() = ProviderConfig(
     id = id,
     name = name,
+    providerKind = runCatching { ProviderKind.valueOf(providerKind) }.getOrDefault(ProviderKind.OPENAI_COMPATIBLE),
+    endpointUrl = endpointUrl,
     keyLabel = keyLabel,
     maskedKey = maskedKey,
+    priority = priority,
+    isEnabled = isEnabled,
     health = runCatching { ProviderHealth.valueOf(health) }.getOrDefault(ProviderHealth.READY),
     isLocalOnly = isLocalOnly,
     approvedForPrivateProjects = approvedForPrivateProjects,
     monthlyLimitUsd = monthlyLimitUsd,
+    monthlyTokenLimit = monthlyTokenLimit,
+    cooldownUntilEpochMs = cooldownUntilEpochMs,
 )
 
 private fun ProviderConfig.toEntity() = ProviderConfigEntity(
     id = id,
     name = name,
+    providerKind = providerKind.name,
+    endpointUrl = endpointUrl,
     keyLabel = keyLabel,
     maskedKey = maskedKey,
+    priority = priority,
+    isEnabled = isEnabled,
     health = health.name,
     isLocalOnly = isLocalOnly,
     approvedForPrivateProjects = approvedForPrivateProjects,
     monthlyLimitUsd = monthlyLimitUsd,
+    monthlyTokenLimit = monthlyTokenLimit,
+    cooldownUntilEpochMs = cooldownUntilEpochMs,
 )
 
 private fun ModelConfigEntity.toDomain() = ModelConfig(

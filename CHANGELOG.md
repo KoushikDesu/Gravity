@@ -2,18 +2,19 @@
 
 All notable changes to **Gravity** (by **King Tech 1120**) are documented in this file.
 
-## [v0.2.0-alpha] - Hermes Gateway & Runtime Integration
+## [v0.3.0-alpha] - Intelligent Model Routing & Multi-Provider Gateway
 
 ### Added
-- **Hermes Agent Research (`docs/HERMES_RESEARCH.md` & `docs/AGENT_RUNTIME.md`):** Documented `NousResearch/hermes-agent` (MIT license), `api_server.py` (`hermes gateway`, port `8642`, `/v1/chat/completions`, `/v1/models`, `API_SERVER_KEY` Bearer auth), SQLite FTS5 sessions, `SKILL.md`, and Android/Termux compatibility constraints.
-- **Hermes Gateway Runtime (`HermesGatewayRuntime`):** Implemented `AgentRuntime` and `AgentConnection` over HTTPS (with localhost HTTP allowed for local dev), Android Keystore Bearer token auth, SSE token streaming, health check (`GET /v1/models`), cancellation, pause/resume hooks, and bounded transient-error retries.
-- **Private Project & Permission Enforcement:** Enforces `ProjectPrivacyMode.PRIVATE` provider/gateway trust boundaries and routes tool evaluations through `PermissionEvaluator` with `PermissionAuditEvent` logging and sensitive-argument redaction (`ToolInvocationRecord.redactedArguments()`).
-- **Typed Error Classification (`HermesErrorClassifier`):** Maps HTTP status codes and network exceptions to 14 typed `AgentError` variants with retry-safety guards.
-- **UI & Activity History Wiring:** Connected `ChatViewModel` to live streaming responses, updated Settings (`AI providers & API keys` for Hermes Gateway setup/test, `Agent behavior` for system instructions/streaming/verbosity/reasoning effort), and added filterable `AgentActivityScreen` event history.
-- **Tests:** Added unit tests in `:core:agent` (`HermesAgentTests`) and `:core:security` (`PermissionEvaluatorTest`).
+- **Model Routing Research & Architecture (`docs/MODEL_ROUTING.md`):** Documented Hermes Agent, Google Gemini API, OpenRouter, OpenAI, Anthropic, LiteLLM, and Ollama protocols, fallback patterns, and token/context strategies.
+- **Intelligent Model Router (`IntelligentModelRouter`):** Task-based model selection (`QUICK_CHAT`, `COMMAND_INTERPRETATION`, `CODING`, `DEBUGGING`, `PLANNING`, `REVIEW`, `LARGE_CONTEXT`, `VISION`), manual overrides, role preferences, and Private-project provider lock enforcement.
+- **Multi-Provider Streaming & Circuit Breaker (`MultiProviderGateway`, `ProviderHealthTracker`):** Unified SSE streaming for Hermes Gateway, Google Gemini, OpenRouter, OpenAI-compatible, Anthropic Messages API, Ollama, and Custom endpoints with jittered exponential backoff, `429`/`5xx` cooldowns, `401` auth failover, and side-effect-safe retry guards.
+- **Context & Token Management (`ContextManager`):** Conservative token estimation, response-budget reservation, recent-turn prioritization, and middle-history summarization.
+- **Multi-Key Provider Management & UI:** Supports multiple accounts/keys per provider stored in Android Keystore, priority ordering, enable/disable toggles, Model Intelligence role overrides, and expandable advanced settings in `ModelsRoutingScreen`.
+- **Extensible Device Capabilities (`DeviceCapabilityModels.kt`):** Prepared permission-gated descriptors for future Android device, build, browser, terminal, and Git tools.
+- **Tests:** Added `IntelligentModelRouterTest` covering automatic routing, manual overrides, Private project lock, circuit-breaker cooldowns, auth errors, and context window trimming.
+
+## [v0.2.0-alpha] - Hermes Gateway & Runtime Integration
+- Added `docs/HERMES_RESEARCH.md`, `docs/AGENT_RUNTIME.md`, `HermesGatewayRuntime`, `HermesErrorClassifier`, `HermesToolRegistry`, live SSE chat streaming, and filterable `AgentActivityScreen`.
 
 ## [v0.1.0-alpha] - Foundation Phase
-
-### Added
-- Multi-module Gradle Kotlin DSL project (`app`, `core:model`, `core:designsystem`, `core:security`, `core:datastore`, `core:database`, `core:storage`, `core:agent`).
-- `GravityTheme` design system, `KingTechSplashScreen`, 7-step `OnboardingScreen`, `MainChatScreen`, `GravityDrawerContent`, 21-category `SettingsHubScreen`, `ProjectPermissionsScreen`, `AndroidKeystoreCredentialRepository`, and `SafWorkspaceRepository`.
+- Initialized multi-module Gradle project, `GravityTheme`, `KingTechSplashScreen`, 7-step onboarding, Room/DataStore/Keystore/SAF `AI_Workspace`, 21-category Settings, and `PermissionEvaluator`.

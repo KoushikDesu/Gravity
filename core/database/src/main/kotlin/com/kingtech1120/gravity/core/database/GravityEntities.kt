@@ -99,12 +99,18 @@ data class PermissionAuditEventEntity(
 data class ProviderConfigEntity(
     @PrimaryKey val id: String,
     val name: String,
+    val providerKind: String,
+    val endpointUrl: String,
     val keyLabel: String,
     val maskedKey: String,
+    val priority: Int,
+    val isEnabled: Boolean,
     val health: String,
     val isLocalOnly: Boolean,
     val approvedForPrivateProjects: Boolean,
     val monthlyLimitUsd: Double?,
+    val monthlyTokenLimit: Long?,
+    val cooldownUntilEpochMs: Long,
 )
 
 @Entity(tableName = "model_configs")

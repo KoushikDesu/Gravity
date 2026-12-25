@@ -12,6 +12,7 @@ import com.kingtech1120.gravity.core.model.AgentConfiguration
 import com.kingtech1120.gravity.core.model.AgentVerbosity
 import com.kingtech1120.gravity.core.model.AppThemeMode
 import com.kingtech1120.gravity.core.model.AutonomyMode
+import com.kingtech1120.gravity.core.model.ModelRoutingConfig
 import com.kingtech1120.gravity.core.model.ReasoningEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
@@ -47,7 +48,25 @@ data class GravityPreferences(
     val agentStreamingEnabled: Boolean = true,
     val agentVerbosity: AgentVerbosity = AgentVerbosity.BALANCED,
     val agentReasoningEffort: ReasoningEffort = ReasoningEffort.MEDIUM,
+    // Model Intelligence (v0.3.0-alpha)
+    val defaultModelId: String = "",
+    val fastModelId: String = "",
+    val codingModelId: String = "",
+    val reasoningModelId: String = "",
+    val visionModelId: String = "",
+    val manualOverrideModelId: String = "",
 ) {
+    fun toModelRoutingConfig(): ModelRoutingConfig = ModelRoutingConfig(
+        automaticRoutingEnabled = autoModelRouting,
+        privateProjectProviderLock = privateProviderLock,
+        localOnlyPreferred = localOnlyPreferred,
+        manualOverrideModelId = manualOverrideModelId.ifBlank { null },
+        defaultModelId = defaultModelId.ifBlank { null },
+        fastModelId = fastModelId.ifBlank { null },
+        codingModelId = codingModelId.ifBlank { null },
+        reasoningModelId = reasoningModelId.ifBlank { null },
+        visionModelId = visionModelId.ifBlank { null },
+    )
     fun toAgentConfiguration(): AgentConfiguration = AgentConfiguration(
         systemInstructions = agentSystemInstructions,
         maxIterations = agentMaxIterations,
@@ -89,6 +108,12 @@ class GravityPreferencesDataSource @Inject constructor(
         val AGENT_STREAMING_ENABLED = booleanPreferencesKey("agent_streaming_enabled")
         val AGENT_VERBOSITY = stringPreferencesKey("agent_verbosity")
         val AGENT_REASONING_EFFORT = stringPreferencesKey("agent_reasoning_effort")
+        val DEFAULT_MODEL_ID = stringPreferencesKey("default_model_id")
+        val FAST_MODEL_ID = stringPreferencesKey("fast_model_id")
+        val CODING_MODEL_ID = stringPreferencesKey("coding_model_id")
+        val REASONING_MODEL_ID = stringPreferencesKey("reasoning_model_id")
+        val VISION_MODEL_ID = stringPreferencesKey("vision_model_id")
+        val MANUAL_OVERRIDE_MODEL_ID = stringPreferencesKey("manual_override_model_id")
     }
 
     val preferences: Flow<GravityPreferences> = context.gravityDataStore.data.map { prefs ->
@@ -117,6 +142,12 @@ class GravityPreferencesDataSource @Inject constructor(
             agentStreamingEnabled = prefs[Keys.AGENT_STREAMING_ENABLED] ?: true,
             agentVerbosity = prefs[Keys.AGENT_VERBOSITY]?.let { runCatching { AgentVerbosity.valueOf(it) }.getOrNull() } ?: AgentVerbosity.BALANCED,
             agentReasoningEffort = prefs[Keys.AGENT_REASONING_EFFORT]?.let { runCatching { ReasoningEffort.valueOf(it) }.getOrNull() } ?: ReasoningEffort.MEDIUM,
+            defaultModelId = prefs[Keys.DEFAULT_MODEL_ID] ?: "",
+            fastModelId = prefs[Keys.FAST_MODEL_ID] ?: "",
+            codingModelId = prefs[Keys.CODING_MODEL_ID] ?: "",
+            reasoningModelId = prefs[Keys.REASONING_MODEL_ID] ?: "",
+            visionModelId = prefs[Keys.VISION_MODEL_ID] ?: "",
+            manualOverrideModelId = prefs[Keys.MANUAL_OVERRIDE_MODEL_ID] ?: "",
         )
     }
 
@@ -159,5 +190,23 @@ class GravityPreferencesDataSource @Inject constructor(
             it[Keys.AGENT_VERBOSITY] = config.verbosity.name
             it[Keys.AGENT_REASONING_EFFORT] = config.reasoningEffort.name
         }
+    }
+
+    suspend fun setModelSelectionPolicy(policy: ModelRoutingConfig) {
+        context.gravityDataStore.edit {
+            it[Keys.AUTO_MODEL_ROUTING] = policy.automaticRoutingEnabled
+            it[Keys.PRIVATE_PROVIDER_LOCK] = policy.privateProjectProviderLock
+            it[Keys.LOCAL_ONLY_PREFERRED] = policy.localOnlyPreferred
+            it[Keys.DEFAULT_MODEL_ID] = policy.defaultModelId.orEmpty()
+            it[Keys.FAST_MODEL_ID] = policy.fastModelId.orEmpty()
+            it[Keys.CODING_MODEL_ID] = policy.codingModelId.orEmpty()
+            it[Keys.REASONING_MODEL_ID] = policy.reasoningModelId.orEmpty()
+            it[Keys.VISION_MODEL_ID] = policy.visionModelId.orEmpty()
+            it[Keys.MANUAL_OVERRIDE_MODEL_ID] = policy.manualOverrideModelId.orEmpty()
+        }
+    }
+
+    suspend fun resetModelRouting() {
+        setModelSelectionPolicy(ModelRoutingConfig())
     }
 }

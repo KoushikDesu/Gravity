@@ -12,8 +12,10 @@ import com.kingtech1120.gravity.core.model.AgentConfiguration
 import com.kingtech1120.gravity.core.model.AgentRuntimeStatus
 import com.kingtech1120.gravity.core.model.AppThemeMode
 import com.kingtech1120.gravity.core.model.AutonomyMode
+import com.kingtech1120.gravity.core.model.ModelRoutingConfig
 import com.kingtech1120.gravity.core.model.ProviderConfig
 import com.kingtech1120.gravity.core.model.ProviderHealth
+import com.kingtech1120.gravity.core.model.ProviderKind
 import com.kingtech1120.gravity.core.model.RuntimeProfile
 import com.kingtech1120.gravity.core.model.WorkspaceConfig
 import com.kingtech1120.gravity.core.security.AndroidKeystoreCredentialRepository
@@ -145,21 +147,75 @@ class SettingsViewModel @Inject constructor(
     fun disconnectWorkspace() = viewModelScope.launch { workspaceRepository.disconnectWorkspace() }
 
     fun saveProviderKey(name: String, rawKey: String, approvedForPrivate: Boolean) {
-        if (name.isBlank() || rawKey.isBlank()) return
+        addProviderAccount(
+            name = name,
+            kind = when {
+                name.contains("Gemini", ignoreCase = true) -> ProviderKind.GEMINI
+                name.contains("Anthropic", ignoreCase = true) -> ProviderKind.ANTHROPIC
+                name.contains("OpenRouter", ignoreCase = true) -> ProviderKind.OPENROUTER
+                name.contains("Ollama", ignoreCase = true) -> ProviderKind.OLLAMA
+                else -> ProviderKind.OPENAI_COMPATIBLE
+            },
+            endpointUrl = "",
+            keyLabel = "Primary Key",
+            rawKey = rawKey,
+            priority = 0,
+            approvedForPrivate = approvedForPrivate,
+            monthlyLimitUsd = null,
+        )
+    }
+
+    fun addProviderAccount(
+        name: String,
+        kind: ProviderKind,
+        endpointUrl: String,
+        keyLabel: String,
+        rawKey: String,
+        priority: Int,
+        approvedForPrivate: Boolean,
+        monthlyLimitUsd: Double?,
+    ) {
+        if (name.isBlank()) return
+        if (kind != ProviderKind.OLLAMA && rawKey.isBlank()) return
         viewModelScope.launch {
-            val id = name.trim().lowercase().replace(" ", "_")
-            credentialRepository.saveApiKey(id, rawKey)
+            val id = "${kind.name.lowercase()}_${System.currentTimeMillis()}"
+            val masked = if (rawKey.isNotBlank()) {
+                credentialRepository.saveApiKey(id, rawKey)
+                AndroidKeystoreCredentialRepository.maskKey(rawKey.trim())
+            } else {
+                "Local (no key)"
+            }
             providerRepository.saveProvider(
                 ProviderConfig(
                     id = id,
                     name = name.trim(),
-                    keyLabel = "Primary Key",
-                    maskedKey = AndroidKeystoreCredentialRepository.maskKey(rawKey.trim()),
+                    providerKind = kind,
+                    endpointUrl = endpointUrl.trim().ifBlank { kind.defaultBaseUrl },
+                    keyLabel = keyLabel.trim().ifBlank { "Key" },
+                    maskedKey = masked,
+                    priority = priority,
+                    isEnabled = true,
                     health = ProviderHealth.READY,
-                    approvedForPrivateProjects = approvedForPrivate,
+                    isLocalOnly = kind.isLocalCapable && kind == ProviderKind.OLLAMA,
+                    approvedForPrivateProjects = approvedForPrivate || kind == ProviderKind.OLLAMA,
+                    monthlyLimitUsd = monthlyLimitUsd,
                 ),
             )
         }
+    }
+
+    fun toggleProviderEnabled(provider: ProviderConfig) {
+        viewModelScope.launch {
+            providerRepository.saveProvider(provider.copy(isEnabled = !provider.isEnabled))
+        }
+    }
+
+    fun saveModelSelectionPolicy(policy: ModelRoutingConfig) {
+        viewModelScope.launch { preferencesDataSource.setModelSelectionPolicy(policy) }
+    }
+
+    fun resetModelRouting() {
+        viewModelScope.launch { preferencesDataSource.resetModelRouting() }
     }
 
     fun deleteProvider(id: String) {

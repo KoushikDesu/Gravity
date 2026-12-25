@@ -1,8 +1,12 @@
 package com.kingtech1120.gravity.feature.models
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,9 +16,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -24,11 +39,15 @@ import com.kingtech1120.gravity.core.designsystem.components.GravityBadge
 import com.kingtech1120.gravity.core.designsystem.components.GravityButton
 import com.kingtech1120.gravity.core.designsystem.components.GravityCard
 import com.kingtech1120.gravity.core.designsystem.components.GravitySwitch
+import com.kingtech1120.gravity.core.designsystem.components.GravityTextField
 import com.kingtech1120.gravity.core.designsystem.components.GravityTopBar
 import com.kingtech1120.gravity.core.designsystem.theme.GravityTheme
 import com.kingtech1120.gravity.core.designsystem.theme.GravityTypography
+import com.kingtech1120.gravity.core.model.ProviderHealth
+import com.kingtech1120.gravity.core.model.ProviderKind
 import com.kingtech1120.gravity.feature.settings.SettingsViewModel
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ModelsRoutingScreen(
     onBack: () -> Unit,
@@ -37,6 +56,10 @@ fun ModelsRoutingScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = GravityTheme.colors
+    var advancedExpanded by remember { mutableStateOf(false) }
+    var showAddProviderDialog by remember { mutableStateOf(false) }
+
+    val policy = uiState.prefs.toModelRoutingConfig()
 
     Column(
         modifier = Modifier
@@ -45,8 +68,14 @@ fun ModelsRoutingScreen(
             .safeDrawingPadding(),
     ) {
         GravityTopBar(
-            title = "Models & routing",
+            title = "Model Intelligence",
+            subtitle = if (policy.automaticRoutingEnabled) "Automatic routing" else "Manual / Default",
             onBack = onBack,
+            actions = {
+                TextButton(onClick = viewModel::resetModelRouting) {
+                    Text("Reset", style = GravityTypography.labelLarge, color = colors.error)
+                }
+            },
         )
 
         LazyColumn(
@@ -63,9 +92,9 @@ fun ModelsRoutingScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("Automatic model routing", style = GravityTypography.labelLarge, color = colors.onSurface)
+                            Text("Automatic model selection", style = GravityTypography.labelLarge, color = colors.onSurface)
                             Text(
-                                "Selects best model per task and falls back on rate limits or quota errors.",
+                                "Routes tasks (chat, coding, reasoning, vision, large context) and falls back on rate limits.",
                                 style = GravityTypography.bodySmall,
                                 color = colors.textSecondary,
                             )
@@ -111,7 +140,7 @@ fun ModelsRoutingScreen(
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text("Local-only model preference", style = GravityTypography.labelLarge, color = colors.onSurface)
                             Text(
-                                "Prefer on-device or local-network models when available.",
+                                "Prefer Ollama or local Hermes gateways before cloud APIs.",
                                 style = GravityTypography.bodySmall,
                                 color = colors.textSecondary,
                             )
@@ -124,14 +153,81 @@ fun ModelsRoutingScreen(
                 }
             }
 
+            // Advanced Model Role Overrides & Fallback Configuration (Expandable)
+            item {
+                GravityCard {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { advancedExpanded = !advancedExpanded },
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("Advanced model roles & overrides", style = GravityTypography.labelLarge, color = colors.onSurface)
+                            Text("Default, Fast, Coding, Reasoning, Vision", style = GravityTypography.bodySmall, color = colors.textSecondary)
+                        }
+                        Icon(
+                            imageVector = if (advancedExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = "Toggle advanced",
+                            tint = colors.textSecondary,
+                        )
+                    }
+
+                    AnimatedVisibility(visible = advancedExpanded) {
+                        var defaultModel by remember(policy.defaultModelId) { mutableStateOf(policy.defaultModelId.orEmpty()) }
+                        var fastModel by remember(policy.fastModelId) { mutableStateOf(policy.fastModelId.orEmpty()) }
+                        var codingModel by remember(policy.codingModelId) { mutableStateOf(policy.codingModelId.orEmpty()) }
+                        var reasoningModel by remember(policy.reasoningModelId) { mutableStateOf(policy.reasoningModelId.orEmpty()) }
+                        var visionModel by remember(policy.visionModelId) { mutableStateOf(policy.visionModelId.orEmpty()) }
+                        var manualOverride by remember(policy.manualOverrideModelId) { mutableStateOf(policy.manualOverrideModelId.orEmpty()) }
+
+                        Column(
+                            modifier = Modifier.padding(top = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            GravityTextField(value = manualOverride, onValueChange = { manualOverride = it }, placeholder = "Manual override model ID (optional)")
+                            GravityTextField(value = defaultModel, onValueChange = { defaultModel = it }, placeholder = "Default model ID")
+                            GravityTextField(value = fastModel, onValueChange = { fastModel = it }, placeholder = "Fast / low-cost model ID")
+                            GravityTextField(value = codingModel, onValueChange = { codingModel = it }, placeholder = "Coding model ID")
+                            GravityTextField(value = reasoningModel, onValueChange = { reasoningModel = it }, placeholder = "Reasoning model ID")
+                            GravityTextField(value = visionModel, onValueChange = { visionModel = it }, placeholder = "Vision model ID")
+                            GravityButton(
+                                text = "Save role preferences",
+                                onClick = {
+                                    viewModel.saveModelSelectionPolicy(
+                                        policy.copy(
+                                            manualOverrideModelId = manualOverride.ifBlank { null },
+                                            defaultModelId = defaultModel.ifBlank { null },
+                                            fastModelId = fastModel.ifBlank { null },
+                                            codingModelId = codingModel.ifBlank { null },
+                                            reasoningModelId = reasoningModel.ifBlank { null },
+                                            visionModelId = visionModel.ifBlank { null },
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("Configured providers (${uiState.providers.size})", style = GravityTypography.labelLarge, color = colors.onSurface)
-                    GravityButton(text = "Manage keys", isPrimary = false, onClick = onOpenProviders)
+                    Text("Provider accounts (${uiState.providers.size})", style = GravityTypography.labelLarge, color = colors.onSurface)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GravityButton(
+                            text = "Add",
+                            icon = Icons.Default.Add,
+                            isPrimary = false,
+                            onClick = { showAddProviderDialog = true },
+                        )
+                        GravityButton(text = "Keys", isPrimary = false, onClick = onOpenProviders)
+                    }
                 }
             }
 
@@ -139,7 +235,7 @@ fun ModelsRoutingScreen(
                 item {
                     GravityCard {
                         Text(
-                            "No API keys stored yet. Add keys in AI providers & API keys (Android Keystore). Live model routing activates in Phase 2.",
+                            "No direct provider accounts added yet. Tap Add to configure Gemini, OpenRouter, Anthropic, OpenAI, Ollama, or a custom endpoint.",
                             style = GravityTypography.bodySmall,
                             color = colors.textSecondary,
                         )
@@ -147,25 +243,106 @@ fun ModelsRoutingScreen(
                 }
             } else {
                 items(uiState.providers, key = { it.id }) { provider ->
+                    val healthColor = when (provider.health) {
+                        ProviderHealth.ACTIVE, ProviderHealth.HEALTHY, ProviderHealth.READY -> colors.success
+                        ProviderHealth.COOLDOWN -> colors.warning
+                        ProviderHealth.AUTH_ERROR, ProviderHealth.QUOTA_EXHAUSTED -> colors.error
+                        ProviderHealth.DISABLED -> colors.textMuted
+                    }
                     GravityCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column {
-                                Text(provider.name, style = GravityTypography.labelLarge, color = colors.onSurface)
-                                Text(provider.maskedKey, style = GravityTypography.monoSmall, color = colors.textMuted)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${provider.name} (${provider.providerKind.displayName})", style = GravityTypography.labelLarge, color = colors.onSurface)
+                                Text("${provider.keyLabel} • ${provider.maskedKey}", style = GravityTypography.monoSmall, color = colors.textMuted)
+                                Text("Priority ${provider.priority} • ${provider.endpointUrl}", style = GravityTypography.bodySmall, color = colors.textSecondary)
                             }
-                            GravityBadge(
-                                text = if (provider.approvedForPrivateProjects) "Private OK" else "Standard",
-                                color = if (provider.approvedForPrivateProjects) colors.success else colors.electricBlue,
-                            )
+                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                GravityBadge(text = provider.health.displayName, color = healthColor)
+                                GravitySwitch(
+                                    checked = provider.isEnabled,
+                                    onCheckedChange = { viewModel.toggleProviderEnabled(provider) },
+                                )
+                            }
                         }
                     }
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
+    }
+
+    if (showAddProviderDialog) {
+        var selectedKind by remember { mutableStateOf(ProviderKind.GEMINI) }
+        var name by remember { mutableStateOf("Google Gemini") }
+        var endpoint by remember { mutableStateOf(ProviderKind.GEMINI.defaultBaseUrl) }
+        var keyLabel by remember { mutableStateOf("Primary Key") }
+        var rawKey by remember { mutableStateOf("") }
+        var priority by remember { mutableIntStateOf(0) }
+        var approvedPrivate by remember { mutableStateOf(false) }
+
+        AlertDialog(
+            onDismissRequest = { showAddProviderDialog = false },
+            containerColor = colors.surfaceElevated,
+            title = { Text("Add provider account", style = GravityTypography.headlineSmall, color = colors.onSurface) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ProviderKind.entries.forEach { kind ->
+                            GravityButton(
+                                text = kind.displayName.split(" ").first(),
+                                isPrimary = selectedKind == kind,
+                                onClick = {
+                                    selectedKind = kind
+                                    name = kind.displayName
+                                    endpoint = kind.defaultBaseUrl
+                                },
+                            )
+                        }
+                    }
+                    GravityTextField(value = name, onValueChange = { name = it }, placeholder = "Account name")
+                    GravityTextField(value = endpoint, onValueChange = { endpoint = it }, placeholder = "Base URL (https://...)")
+                    GravityTextField(value = keyLabel, onValueChange = { keyLabel = it }, placeholder = "Key label (e.g. Work, Personal)")
+                    if (selectedKind != ProviderKind.OLLAMA) {
+                        GravityTextField(value = rawKey, onValueChange = { rawKey = it }, placeholder = "API key (stored in Keystore)")
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Approved for Private projects", style = GravityTypography.bodySmall, color = colors.textSecondary)
+                        GravitySwitch(checked = approvedPrivate, onCheckedChange = { approvedPrivate = it })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.addProviderAccount(
+                            name = name,
+                            kind = selectedKind,
+                            endpointUrl = endpoint,
+                            keyLabel = keyLabel,
+                            rawKey = rawKey,
+                            priority = priority,
+                            approvedForPrivate = approvedPrivate,
+                            monthlyLimitUsd = null,
+                        )
+                        showAddProviderDialog = false
+                    },
+                ) {
+                    Text("Save", color = colors.electricBlue)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddProviderDialog = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            },
+        )
     }
 }

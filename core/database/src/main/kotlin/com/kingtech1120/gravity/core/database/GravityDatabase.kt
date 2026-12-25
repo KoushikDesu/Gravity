@@ -27,7 +27,7 @@ import javax.inject.Singleton
         SkillMetadataEntity::class,
         WorkspaceConfigEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = true,
 )
 abstract class GravityDatabase : RoomDatabase() {
@@ -51,7 +51,7 @@ object DatabaseModule {
         GravityDatabase::class.java,
         "gravity_app.db",
     )
-        // Explicit migrations will be added from v2 onwards; v1 is initial schema.
+        .fallbackToDestructiveMigrationFrom(1)
         .build()
 
     @Provides fun provideConversationDao(db: GravityDatabase): ConversationDao = db.conversationDao()

@@ -1,7 +1,7 @@
-# Known Limitations (`v0.2.0-alpha`)
+# Known Limitations (`v0.3.0-alpha`)
 
-1. **Requires User-Hosted Hermes Gateway for Live AI:** Gravity connects to a user-configured `hermes gateway` (`api_server.py`) over HTTPS (or localhost/LAN for local testing). Without a configured Hermes server URL, chat clearly reports that the gateway is unconfigured.
-2. **Remote Tool Execution & Terminal Bridge Pending:** `HermesToolRegistry` evaluates permissions and redacts arguments locally, while full Android-side file diff application, sandboxed terminal execution, and Git CLI/libgit2 operations remain scheduled for later phases.
-3. **Intelligent Multi-Provider Routing Pending:** Model fallback hierarchies and per-provider cooldown probes are scheduled for Prompt 04.
-4. **Voice Engine & Gravity Live Audio Pipeline Pending:** Speech-to-Text, Text-to-Speech, and real-time audio streaming are scheduled for a later phase.
-5. **Device / Emulator Testing:** Verification in this phase covers Gradle compilation, Kotlin/Compose typechecking, `:app:lintDebug`, and JVM unit tests (`:core:security:testDebugUnitTest`, `:core:agent:testDebugUnitTest`); live on-device testing against a running Hermes server requires an Android emulator or physical device.
+1. **Live Provider Calls Require User Credentials / Local Servers:** Automated verification in this phase uses mock providers and local test fixtures; live requests to Gemini, OpenRouter, OpenAI, Anthropic, Ollama, or Hermes require user-configured keys or endpoints.
+2. **Conservative Token Estimation:** Exact BPE/SentencePiece tokenizers are not bundled in the APK; `ContextManager` uses conservative character-based estimation (`~3.5 chars/token`).
+3. **Hermes Model Selection Behavior:** Passing `modelId` in `/v1/chat/completions` requests client-side model selection, though a user's Hermes gateway `config.yaml` may override or constrain backend model routing.
+4. **Device & Workspace Execution Pending:** `DeviceCapability` descriptors are defined and permission-mapped, while actual terminal execution, Gradle build debugging, and Git CLI/libgit2 operations remain scheduled for future phases.
+5. **Emulator / Physical Device Testing:** Verification covers Gradle compilation, Kotlin/Compose typechecking, `:app:lintDebug`, and JVM unit tests; on-device UI/Keystore/SAF testing requires an emulator or physical device.
