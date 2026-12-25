@@ -1,23 +1,22 @@
-# Implementation Status (`v0.5.0-alpha`)
+# Implementation Status (`v0.6.0-alpha`)
 
-## Completed (Phases 1–5)
+## Completed (Phases 1–6)
 - **Foundation (`v0.1.0-alpha`):** `GravityTheme`, `KingTechSplashScreen`, 7-step onboarding, Room persistence, DataStore, Android Keystore vault, SAF `AI_Workspace`, 21-category Settings, `PermissionEvaluator`.
 - **Hermes Gateway (`v0.2.0-alpha`):** `HermesGatewayRuntime`, `HermesErrorClassifier`, `HermesToolRegistry`, live SSE streaming, and filterable `AgentActivityScreen`.
 - **Intelligent Model Routing (`v0.3.0-alpha`):** `IntelligentModelRouter`, `MultiProviderGateway`, `ProviderHealthTracker`, `ContextManager`, multi-key provider management, `ModelsRoutingScreen`.
 - **Agent Intelligence (`v0.4.0-alpha`):** `MemoryCompactionManager`, `SecretRedactionFilter`, `InstructionPrecedenceResolver`, `SkillParser`, `BuiltInSkillsCatalog`, `GravityAgentOrchestrator`, `TaskBoardRepository`, `SkillsLibraryScreen`, `AgentIntelligenceScreen`, `McpClientTransport`.
-- **Workspace, Editor, Terminal & Git (`v0.5.0-alpha`):**
-  - `ProjectWorkspaceEngine` + `WorkspacePathGuard` (path traversal & symlink protection, atomic writes, backups, unified diffs, SHA-256 conflict checks).
-  - Adaptive `WorkspaceEditorScreen` (phone tabs / tablet split-pane) with native Compose Code Editor (line numbers, undo/redo, find & replace, save/discard) and Diff Viewer.
-  - `TerminalEngine` (sandbox execution, bounded timeout, truncation, secret redaction), `TermuxAdapter` (`com.termux.RUN_COMMAND`), and `SshExecutionAdapter` (mandatory host-key fingerprint validation).
-  - `GitEngine` (Eclipse JGit `6.10.0`: init, status, stage, unstage, commit, branches, log, diff, clone).
-  - `BrowserControlBridge` & `AndroidDeviceBridge` contracts for Prompt 07.
+- **Workspace, Editor, Terminal & Git (`v0.5.0-alpha`):** `ProjectWorkspaceEngine`, `WorkspacePathGuard`, adaptive `WorkspaceEditorScreen`, `TerminalEngine`, `TermuxAdapter`, `SshExecutionAdapter`, `GitEngine` (JGit `6.10.0`).
+- **Device Control & Preview Browser (`v0.6.0-alpha`):**
+  - `AndroidDeviceInformationProvider` & `AndroidApplicationLauncher` with `SensitivePackageGuard`.
+  - `GravityPreviewManager` & `DeviceControlScreen` (hardened WebView, `PreviewUrlValidator`, localhost vs `10.0.2.2`, screenshot capture).
+  - `GravityAccessibilityService` & `ExperimentalAccessibilityController` (disabled by default, emergency stop).
+  - `GravityDeviceCapabilityProvider` registering operational device/preview/browser tools with `PermissionEvaluator` and audit logging.
 
-## Partially Implemented / Pending Future Phases
-- Interactive SSH transport (host validation & config implemented; live SSH channel pending)
-- Browser prototype inspection, localhost preview, & Android app testing (Prompt 07)
-- Live MCP transport & semantic vector memory embeddings (Future Phase)
-- Voice Typing & Gravity Live audio pipeline (Future Phase)
-- Security hardening & final production APK release (Future Phase)
+## Partially Implemented / Deferred
+- Remote Playwright/CDP browser automation (contracted; requires external host server)
+- System-wide `MediaProjection` screen capture (requires per-session user consent dialog; preview WebView screenshot implemented)
+- Interactive SSH transport, live MCP transport, semantic vector embeddings, Voice Typing & Gravity Live audio pipeline
+- Final security hardening & signed production release APK
 
 ## Next Recommended Milestone
-**Prompt 07 (`v0.6.0-alpha`):** Browser inspection, localhost dev-server previews, screenshot UI analysis, and controlled Android device/app testing.
+**Prompt 08 (`v0.7.0-alpha` / `v1.0.0-rc`):** Voice engine, Gravity Live audio pipeline, security hardening, and production release readiness.

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Gravity</string>
+    <string name="accessibility_service_description">Experimental Gravity UI inspection (disabled by default; excludes sensitive apps and security dialogs).</string>
 </resources>

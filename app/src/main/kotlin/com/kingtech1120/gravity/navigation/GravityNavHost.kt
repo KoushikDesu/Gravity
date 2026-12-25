@@ -19,6 +19,7 @@ import com.kingtech1120.gravity.feature.agent.AgentIntelligenceScreen
 import com.kingtech1120.gravity.feature.chat.ChatViewModel
 import com.kingtech1120.gravity.feature.chat.GravityDrawerContent
 import com.kingtech1120.gravity.feature.chat.MainChatScreen
+import com.kingtech1120.gravity.feature.device.DeviceControlScreen
 import com.kingtech1120.gravity.feature.memory.PersistentMemoryScreen
 import com.kingtech1120.gravity.feature.models.ModelsRoutingScreen
 import com.kingtech1120.gravity.feature.onboarding.OnboardingScreen
@@ -119,7 +120,7 @@ fun GravityNavHost() {
                         },
                         onNavigateConnectedTools = {
                             scope.launch { drawerState.close() }
-                            navController.navigate(GravityDestinations.settingsDetail("providers"))
+                            navController.navigate(GravityDestinations.DEVICE_CONTROL)
                         },
                         onNavigateSettings = {
                             scope.launch { drawerState.close() }
@@ -174,6 +175,10 @@ fun GravityNavHost() {
                 onOpenSkills = { navController.navigate(GravityDestinations.SKILLS) },
                 onOpenGlobalInstructions = { navController.navigate(GravityDestinations.settingsDetail("agent_behavior")) },
             )
+        }
+
+        composable(GravityDestinations.DEVICE_CONTROL) {
+            DeviceControlScreen(onBack = { navController.popBackStack() })
         }
 
         composable(GravityDestinations.MEMORY) {

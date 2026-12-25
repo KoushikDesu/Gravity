@@ -2,16 +2,18 @@
 
 All notable changes to **Gravity** (by **King Tech 1120**) are documented in this file.
 
-## [v0.5.0-alpha] - Workspace Engine, Code Editor, Diff Viewer, Terminal & JGit
+## [v0.6.0-alpha] - Device Control, Embedded Preview Browser & Screenshot Inspection
 
 ### Added
-- **Workspace Research (`docs/WORKSPACE_ENGINE.md`):** Evaluated SAF, Termux `RUN_COMMAND`, JGit vs libgit2, and native Compose vs Monaco/CodeMirror.
-- **Workspace & Filesystem Engine (`ProjectWorkspaceEngine`, `WorkspacePathGuard`):** Multi-project and `temp_workspace` support, expandable explorer, search, atomic writes with `.gravity_backups/` snapshots, SHA-256 conflict detection, unified diff generation, and path traversal/symlink escape protection.
-- **Native Compose Code Editor & Diff Viewer (`WorkspaceAndToolsScreens.kt`, `WorkspaceViewModel.kt`):** Adaptive phone/tablet layout with line numbers, undo/redo, find & replace, unsaved indicators, save/discard, and color-coded unified diff view.
-- **Terminal Engine (`TerminalEngine`, `TermuxAdapter`, `SshExecutionAdapter`):** Permission-gated sandbox execution with bounded timeouts, output truncation, secret redaction, Termux `RUN_COMMAND` intent integration (`AndroidManifest.xml` `<queries>` + `com.termux.permission.RUN_COMMAND`), and strict SSH host-key fingerprint validation.
-- **JGit Engine (`GitEngine`):** Pure-JVM/ART Git repository init, status, stage, unstage, commit, branch list/create/checkout, log, diff, and clone support.
-- **Prompt 07 Contracts (`BrowserAndDeviceContracts.kt`):** Extensible permission-gated interfaces for localhost/browser inspection and Android app testing.
-- **Tests:** Added `WorkspaceAndGitEngineTests` covering path traversal prevention, diff/SHA-256 conflict detection, JGit init/stage/commit/log, SSH host-key validation, and terminal redaction/truncation.
+- **Device Control Research (`docs/DEVICE_CONTROL.md`):** Documented Android Intents, Package Visibility (`<queries>`), WebView hardening, MediaProjection, AccessibilityService restrictions, and Playwright Android constraints.
+- **Native Device Information & App Launcher (`AndroidDeviceInformationProvider`, `AndroidApplicationLauncher`):** Permission-gated device snapshot (OS, model, display, storage, battery, RAM, network — no IMEI/MAC/serial) and safe app/URL launching with `SensitivePackageGuard`.
+- **Hardened Preview Browser & Screenshot Capture (`GravityPreviewManager`, `PreviewUrlValidator`, `DeviceControlScreen`):** Embedded WebView with `allowFileAccess=false`, `allowContentAccess=false`, zero `@JavascriptInterface`, localhost vs `10.0.2.2` environment labeling, remote HTTP rejection by default, and privacy-checked preview screenshot capture.
+- **Experimental Accessibility Service (`GravityAccessibilityService`, `ExperimentalAccessibilityController`):** Disabled by default, excludes sensitive packages and security dialogs, with immediate emergency stop.
+- **Agent Device Tool Registry (`GravityDeviceCapabilityProvider`):** Exposes operational tools (`device.get_information`, `device.open_application`, `device.open_settings`, `browser.open_url`, `browser.get_page_info`, `preview.open`, `preview.refresh`, `preview.close`, `preview.capture_screenshot`, `terminal.execute`) through `PermissionEvaluator` and audit logging.
+- **Tests:** Added `DeviceControlTests` covering dev-server URL detection, localhost/emulator/remote validation, remote HTTP rejection, WebView security defaults, and sensitive package exclusion.
+
+## [v0.5.0-alpha] - Workspace Engine, Code Editor, Diff Viewer, Terminal & JGit
+- Added `docs/WORKSPACE_ENGINE.md`, `ProjectWorkspaceEngine`, `WorkspacePathGuard`, adaptive `WorkspaceEditorScreen`, `TerminalEngine`, `TermuxAdapter`, `SshExecutionAdapter`, and JGit `GitEngine`.
 
 ## [v0.4.0-alpha] - Persistent Memory, Skills, Project Instructions & Multi-Agent Orchestration
 - Added `docs/AGENT_INTELLIGENCE.md`, `MemoryCompactionManager`, `SecretRedactionFilter`, `InstructionPrecedenceResolver`, `SkillParser`, `BuiltInSkillsCatalog`, `GravityAgentOrchestrator`, `TaskBoardRepository`, `SkillsLibraryScreen`, `AgentIntelligenceScreen`, and `McpClientTransport`.
