@@ -515,16 +515,87 @@ fun SettingsDetailScreen(
                 }
 
                 "about" -> {
+                    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                     GravityCard {
                         Text("Gravity by King Tech 1120", style = GravityTypography.headlineSmall, color = colors.onSurface)
                         Spacer(Modifier.height(6.dp))
-                        Text("Version: v0.2.0-alpha (Hermes Gateway Integration)", style = GravityTypography.monoSmall, color = colors.electricBlue)
+                        Text(
+                            "Version: v${com.kingtech1120.gravity.BuildConfig.VERSION_NAME} (Build ${com.kingtech1120.gravity.BuildConfig.VERSION_CODE})",
+                            style = GravityTypography.monoSmall,
+                            color = colors.electricBlue,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "GitHub: ${com.kingtech1120.gravity.update.GitHubUpdateManager.GITHUB_REPO_URL}",
+                            style = GravityTypography.monoSmall,
+                            color = colors.textSecondary,
+                        )
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Android-native autonomous AI coding agent. Built with Kotlin, Jetpack Compose, Room, DataStore, Android Keystore, Storage Access Framework, and Hermes Gateway.",
+                            "Android-native autonomous AI coding agent. Built with Kotlin, Jetpack Compose, Room, DataStore, Android Keystore, Storage Access Framework, JGit, MCP, and Hermes Gateway.",
                             style = GravityTypography.bodyMedium,
                             color = colors.textSecondary,
                         )
+                    }
+                    ToggleCard(
+                        title = "Auto-check updates every Wednesday",
+                        subtitle = "Checks GitHub Releases every Wednesday and notifies with Update or Cancel.",
+                        checked = uiState.prefs.wednesdayAutoUpdateEnabled,
+                        onCheckedChange = viewModel::setWednesdayAutoUpdate,
+                    )
+                    GravityCard {
+                        Text("Software Updates", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(6.dp))
+                        updateState.statusMessage?.let { msg ->
+                            Text(msg, style = GravityTypography.bodySmall, color = colors.electricBlue)
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        if (updateState.isDownloading) {
+                            androidx.compose.material3.LinearProgressIndicator(
+                                progress = { (updateState.downloadProgress / 100f).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxWidth(),
+                                color = colors.electricBlue,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        val release = updateState.availableRelease
+                        if (release != null && !updateState.isDownloading) {
+                            Text(
+                                "New release ${release.tagName} is ready to install.",
+                                style = GravityTypography.bodySmall,
+                                color = colors.onSurface,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                androidx.compose.material3.Button(
+                                    onClick = viewModel::downloadAndInstallUpdate,
+                                    modifier = Modifier.weight(1f),
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                        containerColor = colors.electricBlue,
+                                        contentColor = colors.absoluteBlack,
+                                    ),
+                                ) {
+                                    Text("Update")
+                                }
+                                androidx.compose.material3.OutlinedButton(
+                                    onClick = viewModel::dismissAvailableUpdate,
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Text("Cancel", color = colors.onSurface)
+                                }
+                            }
+                        } else {
+                            androidx.compose.material3.Button(
+                                onClick = { if (!updateState.isChecking) viewModel.checkForUpdates() },
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = colors.electricBlue,
+                                    contentColor = colors.absoluteBlack,
+                                ),
+                            ) {
+                                Text(if (updateState.isChecking) "Checking..." else "Check for Updates")
+                            }
+                        }
                     }
                 }
 

@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.kingtech1120.gravity.core.model.AgentConfiguration
@@ -69,6 +70,10 @@ data class GravityPreferences(
     val voiceSpeechRate: Float = 1.0f,
     val voicePitch: Float = 1.0f,
     val voiceProcessingMode: SpeechProcessingMode = SpeechProcessingMode.SYSTEM_DEFAULT,
+    // GitHub Auto-Update (v1.0.0)
+    val wednesdayAutoUpdateEnabled: Boolean = true,
+    val lastUpdateCheckEpochMs: Long = 0L,
+    val dismissedUpdateTag: String = "",
 ) {
     fun toVoiceSettingsConfig(): VoiceSettingsConfig = VoiceSettingsConfig(
         voiceEnabled = voiceEnabled,
@@ -151,6 +156,9 @@ class GravityPreferencesDataSource @Inject constructor(
         val VOICE_SPEECH_RATE = floatPreferencesKey("voice_speech_rate")
         val VOICE_PITCH = floatPreferencesKey("voice_pitch")
         val VOICE_PROCESSING_MODE = stringPreferencesKey("voice_processing_mode")
+        val WEDNESDAY_AUTO_UPDATE_ENABLED = booleanPreferencesKey("wednesday_auto_update_enabled")
+        val LAST_UPDATE_CHECK_EPOCH_MS = longPreferencesKey("last_update_check_epoch_ms")
+        val DISMISSED_UPDATE_TAG = stringPreferencesKey("dismissed_update_tag")
     }
 
     val preferences: Flow<GravityPreferences> = context.gravityDataStore.data.map { prefs ->
@@ -197,6 +205,9 @@ class GravityPreferencesDataSource @Inject constructor(
             voiceProcessingMode = prefs[Keys.VOICE_PROCESSING_MODE]?.let {
                 runCatching { SpeechProcessingMode.valueOf(it) }.getOrNull()
             } ?: SpeechProcessingMode.SYSTEM_DEFAULT,
+            wednesdayAutoUpdateEnabled = prefs[Keys.WEDNESDAY_AUTO_UPDATE_ENABLED] ?: true,
+            lastUpdateCheckEpochMs = prefs[Keys.LAST_UPDATE_CHECK_EPOCH_MS] ?: 0L,
+            dismissedUpdateTag = prefs[Keys.DISMISSED_UPDATE_TAG] ?: "",
         )
     }
 
@@ -221,6 +232,9 @@ class GravityPreferencesDataSource @Inject constructor(
     suspend fun setVoiceName(name: String) { context.gravityDataStore.edit { it[Keys.VOICE_NAME] = name } }
     suspend fun setNotificationsEnabled(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled } }
     suspend fun setDeveloperVerboseLogs(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.DEVELOPER_VERBOSE_LOGS] = enabled } }
+    suspend fun setWednesdayAutoUpdateEnabled(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.WEDNESDAY_AUTO_UPDATE_ENABLED] = enabled } }
+    suspend fun setLastUpdateCheckEpochMs(epochMs: Long) { context.gravityDataStore.edit { it[Keys.LAST_UPDATE_CHECK_EPOCH_MS] = epochMs } }
+    suspend fun setDismissedUpdateTag(tag: String) { context.gravityDataStore.edit { it[Keys.DISMISSED_UPDATE_TAG] = tag } }
 
     suspend fun setHermesConnection(url: String, profileName: String, trustedForPrivate: Boolean) {
         context.gravityDataStore.edit {

@@ -23,14 +23,26 @@ import com.kingtech1120.gravity.core.model.WorkspaceConfig
 import com.kingtech1120.gravity.core.security.AndroidKeystoreCredentialRepository
 import com.kingtech1120.gravity.core.security.CredentialRepository
 import com.kingtech1120.gravity.core.storage.WorkspaceRepository
+import com.kingtech1120.gravity.update.GitHubUpdateManager
+import com.kingtech1120.gravity.update.UpdateCheckResult
+import com.kingtech1120.gravity.update.UpdateReleaseInfo
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+
+data class UpdateUiState(
+    val isChecking: Boolean = false,
+    val isDownloading: Boolean = false,
+    val downloadProgress: Int = 0,
+    val statusMessage: String? = null,
+    val availableRelease: UpdateReleaseInfo? = null,
+)
 
 data class SettingsUiState(
     val prefs: GravityPreferences = GravityPreferences(),
@@ -49,7 +61,11 @@ class SettingsViewModel @Inject constructor(
     private val credentialRepository: CredentialRepository,
     private val agentConnection: AgentConnection,
     private val voiceEngine: VoiceEngine,
+    private val updateManager: GitHubUpdateManager,
 ) : ViewModel() {
+
+    private val _updateState = MutableStateFlow(UpdateUiState())
+    val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
 
     private val hermesHealthMessage = MutableStateFlow<String?>(null)
     private val hermesHasStoredToken = MutableStateFlow(false)
@@ -238,6 +254,72 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             credentialRepository.deleteApiKey(id)
             providerRepository.deleteProvider(id)
+        }
+    }
+
+    fun setWednesdayAutoUpdate(enabled: Boolean) {
+        viewModelScope.launch { preferencesDataSource.setWednesdayAutoUpdateEnabled(enabled) }
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            _updateState.value = UpdateUiState(isChecking = true, statusMessage = "Checking GitHub releases...")
+            preferencesDataSource.setLastUpdateCheckEpochMs(System.currentTimeMillis())
+            when (val res = updateManager.checkForUpdates()) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _updateState.value = UpdateUiState(
+                        statusMessage = "Update available: ${res.release.tagName}",
+                        availableRelease = res.release,
+                    )
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    _updateState.value = UpdateUiState(
+                        statusMessage = "Gravity v${res.currentVersion} is up to date.",
+                    )
+                }
+                is UpdateCheckResult.Error -> {
+                    _updateState.value = UpdateUiState(
+                        statusMessage = "Update check failed: ${res.message}",
+                    )
+                }
+            }
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val release = _updateState.value.availableRelease ?: return
+        viewModelScope.launch {
+            _updateState.value = _updateState.value.copy(
+                isDownloading = true,
+                downloadProgress = 0,
+                statusMessage = "Downloading ${release.tagName}...",
+            )
+            val result = updateManager.downloadAndInstallApk(release) { pct ->
+                _updateState.value = _updateState.value.copy(downloadProgress = pct)
+            }
+            _updateState.value = result.fold(
+                onSuccess = {
+                    _updateState.value.copy(
+                        isDownloading = false,
+                        downloadProgress = 100,
+                        statusMessage = "Installer launched for ${release.tagName}.",
+                    )
+                },
+                onFailure = { err ->
+                    _updateState.value.copy(
+                        isDownloading = false,
+                        statusMessage = "Update failed: ${err.message}",
+                    )
+                },
+            )
+        }
+    }
+
+    fun dismissAvailableUpdate() {
+        val tag = _updateState.value.availableRelease?.tagName.orEmpty()
+        viewModelScope.launch {
+            if (tag.isNotBlank()) preferencesDataSource.setDismissedUpdateTag(tag)
+            _updateState.value = UpdateUiState(statusMessage = "Update postponed. You can update anytime here.")
         }
     }
 }

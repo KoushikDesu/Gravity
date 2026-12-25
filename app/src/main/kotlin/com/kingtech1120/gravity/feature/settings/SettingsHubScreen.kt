@@ -88,7 +88,7 @@ val AllSettingsCategories: List<SettingsCategoryItem> = listOf(
     SettingsCategoryItem("developer_options", "Security, backup & system", "Developer options", "Verbose logs & runtime flags", Icons.Default.Code) { if (it.prefs.developerVerboseLogs) "On" else "Off" },
     SettingsCategoryItem("diagnostics", "Security, backup & system", "Diagnostics", "Build info, DB & SAF health", Icons.Default.BugReport) { "Healthy" },
     SettingsCategoryItem("backup", "Security, backup & system", "Backup & restore", "Export settings & non-secret data", Icons.Default.Backup) { "Manual" },
-    SettingsCategoryItem("about", "Security, backup & system", "About & updates", "King Tech 1120 • Release channel", Icons.Default.Info) { "v0.1.0-alpha" },
+    SettingsCategoryItem("about", "Security, backup & system", "About & updates", "King Tech 1120 • GitHub Releases", Icons.Default.Info) { "v${com.kingtech1120.gravity.BuildConfig.VERSION_NAME}" },
 )
 
 @Composable

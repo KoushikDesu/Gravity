@@ -1,0 +1,163 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [5 0 R 7 0 R 9 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 1661 >>
+stream
+BT
+/F2 18 Tf 54 750 Td (GRAVITY v1.0.0 - USER GUIDE) Tj
+-54 -750 Td
+/F1 11 Tf 54 724 Td (Android-Native Autonomous AI Coding Agent by King Tech 1120) Tj
+-54 -724 Td
+/F2 13 Tf 54 687 Td (1. Getting Started & Installation) Tj
+-54 -687 Td
+/F1 10 Tf 54 666 Td (- Download Gravity-v1.0.0-debug.apk from the GitHub Releases page.) Tj
+-54 -666 Td
+/F1 10 Tf 54 648 Td (- On your Android phone \(Android 8.0+ / API 26+\), tap the APK and allow) Tj
+-54 -648 Td
+/F1 10 Tf 54 630 Td (  Install Unknown Apps if prompted.) Tj
+-54 -630 Td
+/F1 10 Tf 54 612 Td (- Launch Gravity: the KING TECH 1120 intro video plays full-screen while) Tj
+-54 -612 Td
+/F1 10 Tf 54 594 Td (  preferences and workspace state initialize in parallel.) Tj
+-54 -594 Td
+/F1 10 Tf 54 576 Td (- Complete the quick onboarding flow to choose your theme and default) Tj
+-54 -576 Td
+/F1 10 Tf 54 558 Td (  autonomy boundary.) Tj
+-54 -558 Td
+/F2 13 Tf 54 522 Td (2. Configuring AI Providers & API Keys) Tj
+-54 -522 Td
+/F1 10 Tf 54 501 Td (- Open the top-left two-line menu or Settings -> Model Providers & Keys.) Tj
+-54 -501 Td
+/F1 10 Tf 54 483 Td (- Supported providers: Hermes Gateway, Gemini API, OpenRouter, OpenAI-) Tj
+-54 -483 Td
+/F1 10 Tf 54 465 Td (  compatible endpoints, Ollama \(local/remote\), and custom HTTPS APIs.) Tj
+-54 -465 Td
+/F1 10 Tf 54 447 Td (- All API keys are encrypted with Android Keystore and never exported or) Tj
+-54 -447 Td
+/F1 10 Tf 54 429 Td (  logged in plaintext.) Tj
+-54 -429 Td
+/F1 10 Tf 54 411 Td (- Automatic Model Routing selects fast, coding, reasoning, or vision) Tj
+-54 -411 Td
+/F1 10 Tf 54 393 Td (  models per task with circuit-breaker fallback.) Tj
+-54 -393 Td
+ET
+endstream
+endobj
+7 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 8 0 R >>
+endobj
+8 0 obj
+<< /Length 1737 >>
+stream
+BT
+/F2 13 Tf 54 750 Td (3. Projects, AI_Workspace & Autonomy Modes) Tj
+-54 -750 Td
+/F1 10 Tf 54 729 Td (- Gravity organizes work into isolated projects \(default: AI_Workspace\).) Tj
+-54 -729 Td
+/F1 10 Tf 54 711 Td (- Private Mode: isolates project memory, files, and conversations, and) Tj
+-54 -711 Td
+/F1 10 Tf 54 693 Td (  blocks unapproved external cloud providers.) Tj
+-54 -693 Td
+/F1 10 Tf 54 675 Td (- Standard Mode: allows routine file reads/edits in the workspace and) Tj
+-54 -675 Td
+/F1 10 Tf 54 657 Td (  asks approval for commands, network requests, and deletions.) Tj
+-54 -657 Td
+/F1 10 Tf 54 639 Td (- Turbo Mode: automates routine development steps while still requiring) Tj
+-54 -639 Td
+/F1 10 Tf 54 621 Td (  explicit approval for credentials, external publishing, or critical ops.) Tj
+-54 -621 Td
+/F2 13 Tf 54 585 Td (4. Workspace, Code Editor, Terminal & Git) Tj
+-54 -585 Td
+/F1 10 Tf 54 564 Td (- Browse files, edit code with undo/redo and unified diff previews.) Tj
+-54 -564 Td
+/F1 10 Tf 54 546 Td (- Run supported sandbox commands, Termux RUN_COMMAND intents, or) Tj
+-54 -546 Td
+/F1 10 Tf 54 528 Td (  configured SSH targets.) Tj
+-54 -528 Td
+/F1 10 Tf 54 510 Td (- Inspect Git status, stage changes, view diffs, and commit via JGit.) Tj
+-54 -510 Td
+/F2 13 Tf 54 474 Td (5. Memory, Skills & Multi-Agent Orchestration) Tj
+-54 -474 Td
+/F1 10 Tf 54 453 Td (- Persistent Memory stores global and project decisions in Room.) Tj
+-54 -453 Td
+/F1 10 Tf 54 435 Td (- Skills \(SKILL.md\) and GRAVITY.md / AGENTS.md guide specialist agents) Tj
+-54 -435 Td
+/F1 10 Tf 54 417 Td (  \(Lead, Architect, Developer, Debugger, Reviewer, Tester\) via a shared) Tj
+-54 -417 Td
+/F1 10 Tf 54 399 Td (  bounded task board.) Tj
+-54 -399 Td
+ET
+endstream
+endobj
+9 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 10 0 R >>
+endobj
+10 0 obj
+<< /Length 1430 >>
+stream
+BT
+/F2 13 Tf 54 750 Td (6. Voice, Jarvis Mode & Device Control) Tj
+-54 -750 Td
+/F1 10 Tf 54 729 Td (- Use the chat microphone button for push-to-talk speech recognition) Tj
+-54 -729 Td
+/F1 10 Tf 54 711 Td (  or open Gravity Live for turn-based voice conversation with TTS.) Tj
+-54 -711 Td
+/F1 10 Tf 54 693 Td (- Open localhost development previews in the sandboxed Preview Browser) Tj
+-54 -693 Td
+/F1 10 Tf 54 675 Td (  \(file/content access disabled; HTTPS enforced for remote URLs\).) Tj
+-54 -675 Td
+/F2 13 Tf 54 639 Td (7. MCP Servers & External Integrations) Tj
+-54 -639 Td
+/F1 10 Tf 54 618 Td (- Go to Settings -> Integrations & MCP to add Streamable HTTP MCP) Tj
+-54 -618 Td
+/F1 10 Tf 54 600 Td (  servers, inspect discovered tools/resources/prompts, and view live) Tj
+-54 -600 Td
+/F1 10 Tf 54 582 Td (  Integration Activity.) Tj
+-54 -582 Td
+/F1 10 Tf 54 564 Td (- External tool outputs are wrapped and scanned for prompt injection) Tj
+-54 -564 Td
+/F1 10 Tf 54 546 Td (  and secret redaction before reaching the agent.) Tj
+-54 -546 Td
+/F2 13 Tf 54 510 Td (8. Automatic Wednesday GitHub Updates) Tj
+-54 -510 Td
+/F1 10 Tf 54 489 Td (- Every Wednesday, Gravity checks https://github.com/KoushikDesu/Gravity) Tj
+-54 -489 Td
+/F1 10 Tf 54 471 Td (  for new releases and prompts you with Update or Cancel.) Tj
+-54 -471 Td
+/F1 10 Tf 54 453 Td (- You can also check manually anytime in Settings -> About & Updates.) Tj
+-54 -453 Td
+ET
+endstream
+endobj
+xref
+0 11
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000127 00000 n 
+0000000197 00000 n 
+0000000272 00000 n 
+0000000408 00000 n 
+0000002121 00000 n 
+0000002257 00000 n 
+0000004046 00000 n 
+0000004183 00000 n 
+trailer
+<< /Size 11 /Root 1 0 R >>
+startxref
+5666
+%%EOF

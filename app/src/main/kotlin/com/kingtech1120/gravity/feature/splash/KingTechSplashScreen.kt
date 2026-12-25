@@ -1,40 +1,48 @@
 package com.kingtech1120.gravity.feature.splash
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.net.Uri
+import android.view.Surface
+import android.view.TextureView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.kingtech1120.gravity.core.designsystem.components.GravityKsBrandMark
+import com.kingtech1120.gravity.R
 import com.kingtech1120.gravity.core.designsystem.theme.GravityTheme
 import com.kingtech1120.gravity.core.designsystem.theme.GravityTypography
 import kotlinx.coroutines.delay
-import kotlin.math.cos
-import kotlin.math.sin
 
 @Composable
 fun KingTechSplashScreen(
@@ -44,31 +52,37 @@ fun KingTechSplashScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = GravityTheme.colors
     val reducedMotion = GravityTheme.reducedMotion
+    val context = LocalContext.current
 
-    val progress = remember { Animatable(0f) }
+    var videoCompleted by remember { mutableStateOf(false) }
+    var videoFailed by remember { mutableStateOf(false) }
+    var showSkip by remember { mutableStateOf(false) }
+    var navigated by remember { mutableStateOf(false) }
 
-    LaunchedEffect(uiState.isLoaded, reducedMotion) {
-        if (!uiState.isLoaded) return@LaunchedEffect
-        if (uiState.startupSoundEnabled) {
-            StartupSynthChime.playAsync()
+    fun proceed() {
+        if (!navigated && uiState.isLoaded) {
+            navigated = true
+            onFinished(uiState.onboardingCompleted)
         }
-        if (reducedMotion) {
-            progress.snapTo(1f)
-            delay(350)
-        } else {
-            progress.animateTo(
-                targetValue = 1f,
-                animationSpec = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-            )
-            delay(180)
-        }
-        onFinished(uiState.onboardingCompleted)
     }
 
-    val p = progress.value
-    val kingTechAlpha = ((p - 0.25f) / 0.30f).coerceIn(0f, 1f)
-    val gravityAlpha = ((p - 0.58f) / 0.32f).coerceIn(0f, 1f)
-    val particleConvergence = (p / 0.45f).coerceIn(0f, 1f)
+    LaunchedEffect(reducedMotion) {
+        if (!reducedMotion) {
+            delay(1500)
+            showSkip = true
+        }
+    }
+
+    // Parallel initialization: wait until both preferences/bootstrap are loaded AND intro finishes (or reducedMotion/error)
+    LaunchedEffect(uiState.isLoaded, videoCompleted, videoFailed, reducedMotion) {
+        if (!uiState.isLoaded) return@LaunchedEffect
+        if (reducedMotion) {
+            delay(500)
+            proceed()
+        } else if (videoCompleted || videoFailed) {
+            proceed()
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -76,95 +90,117 @@ fun KingTechSplashScreen(
             .background(colors.absoluteBlack),
         contentAlignment = Alignment.Center,
     ) {
-        if (!reducedMotion && p < 0.75f) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val center = Offset(size.width / 2f, size.height / 2f)
-                val count = 18
-                for (i in 0 until count) {
-                    val angle = (i.toFloat() / count) * (Math.PI * 2.0)
-                    val maxDist = size.minDimension * 0.42f
-                    val currentDist = maxDist * (1f - particleConvergence)
-                    val pos = Offset(
-                        x = center.x + (cos(angle) * currentDist).toFloat(),
-                        y = center.y + (sin(angle) * currentDist).toFloat(),
-                    )
-                    val alpha = (1f - particleConvergence * 0.7f).coerceIn(0f, 0.9f)
-                    val particleColor = if (i % 5 == 0) colors.electricBlue else Color.White
-                    drawCircle(
-                        color = particleColor.copy(alpha = alpha),
-                        radius = (3.5f - particleConvergence * 1.5f).coerceAtLeast(1.5f),
-                        center = pos,
+        if (!reducedMotion && !videoFailed) {
+            val mediaPlayerHolder = remember { mutableListOf<MediaPlayer>() }
+
+            DisposableEffect(Unit) {
+                onDispose {
+                    mediaPlayerHolder.forEach { mp ->
+                        runCatching {
+                            if (mp.isPlaying) mp.stop()
+                            mp.release()
+                        }
+                    }
+                    mediaPlayerHolder.clear()
+                }
+            }
+
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    TextureView(ctx).apply {
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                                runCatching {
+                                    val mp = MediaPlayer().apply {
+                                        setDataSource(ctx, Uri.parse("android.resource://${ctx.packageName}/${R.raw.gravity_intro}"))
+                                        setSurface(Surface(st))
+                                        isLooping = false
+                                        val vol = if (uiState.startupSoundEnabled) 1f else 0f
+                                        setVolume(vol, vol)
+                                        setOnVideoSizeChangedListener { _, vw, vh ->
+                                            if (vw > 0 && vh > 0 && width > 0 && height > 0) {
+                                                val matrix = Matrix()
+                                                val sx = width.toFloat() / vw.toFloat()
+                                                val sy = height.toFloat() / vh.toFloat()
+                                                val scale = maxOf(sx, sy)
+                                                val scaledW = vw * scale
+                                                val scaledH = vh * scale
+                                                matrix.setScale(scaledW / width, scaledH / height, width / 2f, height / 2f)
+                                                setTransform(matrix)
+                                            }
+                                        }
+                                        setOnPreparedListener { it.start() }
+                                        setOnCompletionListener { videoCompleted = true }
+                                        setOnErrorListener { _, _, _ ->
+                                            videoFailed = true
+                                            true
+                                        }
+                                        prepareAsync()
+                                    }
+                                    mediaPlayerHolder.add(mp)
+                                }.onFailure {
+                                    videoFailed = true
+                                }
+                            }
+
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) = Unit
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean = true
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) = Unit
+                        }
+                    }
+                },
+            )
+
+            if (showSkip && uiState.isLoaded) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(end = 20.dp, bottom = 24.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable { proceed() }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                ) {
+                    Text(
+                        text = "Skip",
+                        style = GravityTypography.labelSmall,
+                        color = Color.White.copy(alpha = 0.85f),
                     )
                 }
             }
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 32.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.graphicsLayer { alpha = gravityAlpha },
+        } else {
+            // Reduced motion or fallback static KING TECH 1120 + Gravity reveal
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 32.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(1.dp)
-                        .background(Color.White.copy(alpha = 0.65f)),
+                Image(
+                    painter = painterResource(id = R.drawable.ic_gravity_logo),
+                    contentDescription = "Gravity Logo",
+                    modifier = Modifier.size(112.dp),
                 )
-                GravityKsBrandMark(size = 56.dp, isAccentActive = true)
-                Box(
-                    modifier = Modifier
-                        .width(36.dp)
-                        .height(1.dp)
-                        .background(Color.White.copy(alpha = 0.65f)),
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    text = "KING TECH 1120",
+                    style = GravityTypography.labelMedium.copy(
+                        letterSpacing = 3.5.sp,
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = Color.White,
+                )
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "GRAVITY",
+                    style = GravityTypography.displayLarge.copy(
+                        letterSpacing = 5.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = Color.White,
                 )
             }
-
-            Spacer(Modifier.height(22.dp))
-
-            Text(
-                text = "KING TECH 1120",
-                style = GravityTypography.labelMedium.copy(
-                    letterSpacing = 3.5.sp,
-                    fontWeight = FontWeight.Medium,
-                ),
-                color = Color.White,
-                modifier = Modifier.graphicsLayer { alpha = kingTechAlpha },
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Box(
-                modifier = Modifier
-                    .width((108f * kingTechAlpha).dp)
-                    .height(1.dp)
-                    .background(colors.electricBlue),
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            Text(
-                text = "GRAVITY",
-                style = GravityTypography.displayLarge.copy(
-                    letterSpacing = 5.sp,
-                    fontWeight = FontWeight.Bold,
-                ),
-                color = Color.White,
-                modifier = Modifier.graphicsLayer { alpha = gravityAlpha },
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                text = "Build anything. Anywhere.",
-                style = GravityTypography.bodyMedium,
-                color = Color(0xFFA1A1AA),
-                modifier = Modifier.graphicsLayer { alpha = gravityAlpha },
-            )
         }
     }
 }
