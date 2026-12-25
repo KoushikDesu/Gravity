@@ -7,6 +7,11 @@ import com.kingtech1120.gravity.core.model.BoardTaskItem
 import com.kingtech1120.gravity.core.model.BoardTaskStatus
 import com.kingtech1120.gravity.core.model.CodeDiffSnippet
 import com.kingtech1120.gravity.core.model.Conversation
+import com.kingtech1120.gravity.core.model.HttpIntegrationConfig
+import com.kingtech1120.gravity.core.model.McpAuthType
+import com.kingtech1120.gravity.core.model.McpConnectionStatus
+import com.kingtech1120.gravity.core.model.McpServerDescriptor
+import com.kingtech1120.gravity.core.model.McpTransportKind
 import com.kingtech1120.gravity.core.model.MemoryEntry
 import com.kingtech1120.gravity.core.model.MemoryImportance
 import com.kingtech1120.gravity.core.model.MemoryScope
@@ -226,6 +231,33 @@ class TaskBoardRepository @Inject constructor(
 
     suspend fun clearFinished() {
         dao.clearFinished()
+    }
+}
+
+@Singleton
+class IntegrationConfigRepository @Inject constructor(
+    private val dao: McpAndIntegrationDao,
+) {
+    fun observeMcpServers(): Flow<List<McpServerDescriptor>> =
+        dao.observeMcpServers().map { list -> list.map { it.toDomain() } }
+
+    suspend fun saveMcpServer(server: McpServerDescriptor) {
+        dao.upsertMcpServer(server.toEntity())
+    }
+
+    suspend fun deleteMcpServer(id: String) {
+        dao.deleteMcpServer(id)
+    }
+
+    fun observeHttpIntegrations(): Flow<List<HttpIntegrationConfig>> =
+        dao.observeHttpIntegrations().map { list -> list.map { it.toDomain() } }
+
+    suspend fun saveHttpIntegration(config: HttpIntegrationConfig) {
+        dao.upsertHttpIntegration(config.toEntity())
+    }
+
+    suspend fun deleteHttpIntegration(id: String) {
+        dao.deleteHttpIntegration(id)
     }
 }
 
@@ -492,6 +524,56 @@ private fun BoardTaskEntity.toDomain() = BoardTaskItem(
     estimatedTokensUsed = estimatedTokensUsed,
     createdAtEpochMs = createdAtEpochMs,
     updatedAtEpochMs = updatedAtEpochMs,
+)
+
+private fun McpServerEntity.toDomain() = McpServerDescriptor(
+    id = id,
+    name = name,
+    transport = runCatching { McpTransportKind.valueOf(transport) }.getOrDefault(McpTransportKind.STREAMABLE_HTTP),
+    endpointOrCommand = endpointOrCommand,
+    authType = runCatching { McpAuthType.valueOf(authType) }.getOrDefault(McpAuthType.NONE),
+    authHeaderName = authHeaderName,
+    timeoutSeconds = timeoutSeconds,
+    isEnabled = isEnabled,
+    isTrustedForPrivateProjects = isTrustedForPrivateProjects,
+    connectionStatus = runCatching { McpConnectionStatus.valueOf(connectionStatus) }.getOrDefault(McpConnectionStatus.DISCONNECTED),
+    lastError = lastError,
+)
+
+private fun McpServerDescriptor.toEntity() = McpServerEntity(
+    id = id,
+    name = name,
+    transport = transport.name,
+    endpointOrCommand = endpointOrCommand,
+    authType = authType.name,
+    authHeaderName = authHeaderName,
+    timeoutSeconds = timeoutSeconds,
+    isEnabled = isEnabled,
+    isTrustedForPrivateProjects = isTrustedForPrivateProjects,
+    connectionStatus = connectionStatus.name,
+    lastError = lastError,
+)
+
+private fun HttpIntegrationEntity.toDomain() = HttpIntegrationConfig(
+    id = id,
+    name = name,
+    baseUrl = baseUrl,
+    authType = runCatching { McpAuthType.valueOf(authType) }.getOrDefault(McpAuthType.NONE),
+    authHeaderName = authHeaderName,
+    timeoutSeconds = timeoutSeconds,
+    isEnabled = isEnabled,
+    isTrustedForPrivateProjects = isTrustedForPrivateProjects,
+)
+
+private fun HttpIntegrationConfig.toEntity() = HttpIntegrationEntity(
+    id = id,
+    name = name,
+    baseUrl = baseUrl,
+    authType = authType.name,
+    authHeaderName = authHeaderName,
+    timeoutSeconds = timeoutSeconds,
+    isEnabled = isEnabled,
+    isTrustedForPrivateProjects = isTrustedForPrivateProjects,
 )
 
 private fun BoardTaskItem.toEntity() = BoardTaskEntity(

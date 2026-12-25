@@ -2,15 +2,19 @@
 
 All notable changes to **Gravity** (by **King Tech 1120**) are documented in this file.
 
-## [v0.7.0-alpha] - Voice Engine, Chat Dictation, TTS & Jarvis Live Mode
+## [v0.8.0-alpha] - Advanced MCP & Integration Engine
 
 ### Added
-- **Voice Engine Research (`docs/VOICE_ENGINE.md`):** Documented Android `SpeechRecognizer` (main-thread & on-device API 31+ requirements), `TextToSpeech`, OpenAI Realtime API, Gemini Live API, and offline engine trade-offs.
-- **Voice Architecture (`VoiceModels.kt`, `VoiceContracts.kt`, `VoiceSessionManager`, `SpokenResponseFormatter`):** Session-scoped voice orchestration with stale-callback rejection, barge-in interruption, secret/code-block spoken response formatting, and voice model capability fields (`supportsAudioInput`, `supportsAudioOutput`, `supportsRealtimeVoice`).
-- **Android Speech & TTS Providers (`AndroidSpeechRecognitionProvider`, `AndroidTextToSpeechProvider`):** Main-thread `SpeechRecognizer` with partial/final transcripts and on-device detection, plus `TextToSpeech` with configurable rate, pitch, and `stop()` interruption.
-- **Chat Composer Voice, Jarvis Live & Voice Settings:** Added `RECORD_AUDIO` permission handling, live partial transcript banner, edit-before-send, upgraded `GravityLiveScreen`, and full Voice & Audio settings (sliders, privacy disclosure, cloud approval, reset).
-- **Realtime Contracts (`RealtimeVoiceTransport`):** Extensible interfaces prepared for future WebSocket/WebRTC realtime voice streaming.
-- **Tests:** Added `VoiceEngineTests` covering partial/final transcription, stale callback rejection, permission denial, interruption/cancellation, spoken-response formatting, and cloud privacy policy.
+- **MCP Architecture & Research (`docs/MCP_INTEGRATION_ENGINE.md`):** Evaluated `modelcontextprotocol.io`, `kotlin-sdk`, and `java-sdk`; implemented Streamable HTTP JSON-RPC 2.0 (`initialize` -> `Mcp-Session-Id` -> `notifications/initialized` -> `tools/list`, `tools/call`, `resources/list`, `prompts/list`) over Gravity's `HttpURLConnection` + `kotlinx.serialization.json` stack.
+- **Streamable HTTP MCP Client (`StreamableHttpMcpClient`):** Supports `STREAMABLE_HTTP` (and legacy SSE responses), Android Keystore Bearer/API-key auth, configurable timeouts, bounded retries, HTTPS enforcement, and explicit rejection of unsupported desktop `STDIO` subprocesses on Android.
+- **Reusable HTTP API Engine (`HttpIntegrationEngine`):** Supports `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, query parameters, headers, JSON bodies, Keystore auth, idempotent-only retries, and response redaction/truncation.
+- **Unified Integration Registry (`UnifiedIntegrationRegistry`):** Namespaces remote MCP tools (`mcp.<serverId>.<toolName>`), filters tools by `PermissionEvaluator` and Private-project boundaries, tracks factual integration activity, and provides sanitized JSON import/export (zero secrets exported).
+- **Untrusted Response & Prompt-Injection Guard (`UntrustedToolResponseGuard`):** Flags suspicious override instructions, redacts secrets, bounds output size, and wraps external tool outputs.
+- **Room Persistence & UI (`IntegrationsScreen`, `McpServerEntity`, `HttpIntegrationEntity`):** Manage MCP servers, inspect discovered tools/resources/prompts, view unified tools, and monitor integration activity.
+- **Tests:** Added `McpAndIntegrationTests` using an embedded JDK `HttpServer` for Streamable HTTP + `Mcp-Session-Id` + SSE verification, prompt-injection/secret redaction, sanitized export, and transport compatibility.
+
+## [v0.7.0-alpha] - Voice Engine, Chat Dictation, TTS & Jarvis Live Mode
+- Added `docs/VOICE_ENGINE.md`, `VoiceSessionManager`, `SpokenResponseFormatter`, `AndroidSpeechRecognitionProvider`, `AndroidTextToSpeechProvider`, Chat composer voice input, `GravityLiveScreen`, and Voice Settings UI.
 
 ## [v0.6.0-alpha] - Device Control, Embedded Preview Browser & Screenshot Inspection
 - Added `docs/DEVICE_CONTROL.md`, `AndroidDeviceInformationProvider`, `AndroidApplicationLauncher`, `GravityPreviewManager`, `GravityAccessibilityService`, `GravityDeviceCapabilityProvider`, and `DeviceControlScreen`.

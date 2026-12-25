@@ -143,3 +143,24 @@ interface BoardTaskDao {
     @Query("DELETE FROM board_tasks WHERE status IN ('COMPLETED', 'CANCELLED', 'FAILED')")
     suspend fun clearFinished()
 }
+
+@Dao
+interface McpAndIntegrationDao {
+    @Query("SELECT * FROM mcp_servers ORDER BY name ASC")
+    fun observeMcpServers(): Flow<List<McpServerEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMcpServer(entity: McpServerEntity)
+
+    @Query("DELETE FROM mcp_servers WHERE id = :id")
+    suspend fun deleteMcpServer(id: String)
+
+    @Query("SELECT * FROM http_integrations ORDER BY name ASC")
+    fun observeHttpIntegrations(): Flow<List<HttpIntegrationEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertHttpIntegration(entity: HttpIntegrationEntity)
+
+    @Query("DELETE FROM http_integrations WHERE id = :id")
+    suspend fun deleteHttpIntegration(id: String)
+}

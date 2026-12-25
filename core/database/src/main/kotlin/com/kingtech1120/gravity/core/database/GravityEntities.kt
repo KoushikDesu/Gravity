@@ -209,6 +209,33 @@ data class BoardTaskEntity(
     val updatedAtEpochMs: Long,
 )
 
+@Entity(tableName = "mcp_servers")
+data class McpServerEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val transport: String,
+    val endpointOrCommand: String,
+    val authType: String,
+    val authHeaderName: String,
+    val timeoutSeconds: Int,
+    val isEnabled: Boolean,
+    val isTrustedForPrivateProjects: Boolean,
+    val connectionStatus: String,
+    val lastError: String?,
+)
+
+@Entity(tableName = "http_integrations")
+data class HttpIntegrationEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val baseUrl: String,
+    val authType: String,
+    val authHeaderName: String,
+    val timeoutSeconds: Int,
+    val isEnabled: Boolean,
+    val isTrustedForPrivateProjects: Boolean,
+)
+
 @Entity(tableName = "workspace_configs")
 data class WorkspaceConfigEntity(
     @PrimaryKey val id: String,

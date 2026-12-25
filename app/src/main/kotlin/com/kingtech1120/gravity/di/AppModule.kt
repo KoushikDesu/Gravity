@@ -4,6 +4,8 @@ import com.kingtech1120.gravity.core.agent.AgentConnection
 import com.kingtech1120.gravity.core.agent.AgentRuntime
 import com.kingtech1120.gravity.core.agent.HermesGatewayRuntime
 import com.kingtech1120.gravity.core.agent.HermesToolRegistry
+import com.kingtech1120.gravity.core.agent.McpClientTransport
+import com.kingtech1120.gravity.core.agent.StreamableHttpMcpClient
 import com.kingtech1120.gravity.core.agent.ToolExecutor
 import com.kingtech1120.gravity.core.agent.ToolRegistry
 import dagger.Binds
@@ -31,4 +33,8 @@ abstract class AppModule {
     @Binds
     @Singleton
     abstract fun bindToolExecutor(impl: HermesToolRegistry): ToolExecutor
+
+    @Binds
+    @Singleton
+    abstract fun bindMcpClientTransport(impl: StreamableHttpMcpClient): McpClientTransport
 }

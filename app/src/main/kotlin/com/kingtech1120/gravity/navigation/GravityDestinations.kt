@@ -16,6 +16,7 @@ object GravityDestinations {
     const val MODELS_ROUTING = "models_routing"
     const val AGENT_INTELLIGENCE = "agent_intelligence"
     const val DEVICE_CONTROL = "device_control"
+    const val INTEGRATIONS = "integrations"
 
     fun settingsDetail(categoryId: String): String = "settings_detail/$categoryId"
     fun projectPermissions(projectId: String): String = "project_permissions/$projectId"

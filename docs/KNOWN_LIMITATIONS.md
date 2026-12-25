@@ -1,6 +1,6 @@
-# Known Limitations (`v0.7.0-alpha`)
+# Known Limitations (`v0.8.0-alpha`)
 
-1. **No Emulator or Physical Device Connected:** `adb devices` reported 0 attached devices; microphone/TTS hardware behavior was verified via JVM unit tests with mock speech providers rather than live audio hardware.
-2. **Realtime WebSocket/WebRTC Audio Deferred:** `RealtimeVoiceTransport` defines the contract for OpenAI Realtime and Gemini Live, while live bidirectional audio streaming is deferred.
-3. **Android `SpeechRecognizer` Cloud Fallback:** On devices without API 31+ on-device speech packs, `SpeechRecognizer` may route audio to Google/OEM cloud services; Gravity requires explicit `cloudVoiceApproved` consent and blocks cloud voice in Private projects by default.
-4. **Playwright, `MediaProjection`, SSH Streaming, and Live MCP Deferred:** Scheduled or documented for future phases.
+1. **Physical-Device Testing Postponed:** No Android device or emulator was attached (`adb` testing deferred per user direction). All verification is via Gradle clean build, `:app:lintDebug`, and JVM unit/mock-HTTP-server tests.
+2. **Desktop `STDIO` MCP Unsupported on Android:** `McpTransportKind.STDIO` is explicitly rejected on Android; remote/local MCP servers must expose Streamable HTTP.
+3. **Mocked Live Services in Tests:** `McpAndIntegrationTests` verifies Streamable HTTP against an embedded JDK `HttpServer`; live third-party MCP servers were not called.
+4. **Deferred Features:** Live WebSocket/WebRTC realtime audio, Playwright/CDP remote automation, system-wide `MediaProjection`, interactive SSH streaming, and semantic vector memory embeddings remain deferred.

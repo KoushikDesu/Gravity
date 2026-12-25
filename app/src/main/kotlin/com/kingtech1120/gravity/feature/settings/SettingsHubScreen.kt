@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Memory
@@ -67,6 +68,7 @@ val AllSettingsCategories: List<SettingsCategoryItem> = listOf(
     SettingsCategoryItem("notifications", "Core & experience", "Notifications", "Task progress, approvals, alerts", Icons.Default.Notifications) { if (it.prefs.notificationsEnabled) "Enabled" else "Muted" },
 
     SettingsCategoryItem("providers", "AI providers & models", "AI providers & API keys", "Android Keystore vault, masked keys", Icons.Default.Key) { "${it.providers.size} saved" },
+    SettingsCategoryItem("integrations", "AI providers & models", "Integrations & MCP", "MCP servers, HTTP APIs & unified tools", Icons.Default.Hub) { "MCP" },
     SettingsCategoryItem("models", "AI providers & models", "Models", "Available models & capabilities", Icons.Default.Psychology) { "Catalog" },
     SettingsCategoryItem("model_routing", "AI providers & models", "Automatic model routing", "Auto selection & private provider lock", Icons.Default.Route) { if (it.prefs.autoModelRouting) "Auto" else "Manual" },
     SettingsCategoryItem("model_hierarchy", "AI providers & models", "Model hierarchy", "Fallback order & cooldown rules", Icons.Default.Psychology) { "Configured" },

@@ -20,6 +20,7 @@ import com.kingtech1120.gravity.feature.chat.ChatViewModel
 import com.kingtech1120.gravity.feature.chat.GravityDrawerContent
 import com.kingtech1120.gravity.feature.chat.MainChatScreen
 import com.kingtech1120.gravity.feature.device.DeviceControlScreen
+import com.kingtech1120.gravity.feature.integrations.IntegrationsScreen
 import com.kingtech1120.gravity.feature.live.GravityLiveScreen
 import com.kingtech1120.gravity.feature.memory.PersistentMemoryScreen
 import com.kingtech1120.gravity.feature.models.ModelsRoutingScreen
@@ -184,6 +185,10 @@ fun GravityNavHost() {
             DeviceControlScreen(onBack = { navController.popBackStack() })
         }
 
+        composable(GravityDestinations.INTEGRATIONS) {
+            IntegrationsScreen(onBack = { navController.popBackStack() })
+        }
+
         composable(GravityDestinations.MEMORY) {
             PersistentMemoryScreen(onBack = { navController.popBackStack() })
         }
@@ -220,10 +225,10 @@ fun GravityNavHost() {
             SettingsHubScreen(
                 onBack = { navController.popBackStack() },
                 onOpenCategory = { id ->
-                    if (id == "skills_nav") {
-                        navController.navigate(GravityDestinations.SKILLS)
-                    } else {
-                        navController.navigate(GravityDestinations.settingsDetail(id))
+                    when (id) {
+                        "skills_nav" -> navController.navigate(GravityDestinations.SKILLS)
+                        "integrations" -> navController.navigate(GravityDestinations.INTEGRATIONS)
+                        else -> navController.navigate(GravityDestinations.settingsDetail(id))
                     }
                 },
                 onOpenModelsRouting = { navController.navigate(GravityDestinations.MODELS_ROUTING) },
