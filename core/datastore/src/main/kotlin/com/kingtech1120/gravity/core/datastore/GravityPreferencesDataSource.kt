@@ -5,10 +5,14 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.kingtech1120.gravity.core.model.AgentConfiguration
+import com.kingtech1120.gravity.core.model.AgentVerbosity
 import com.kingtech1120.gravity.core.model.AppThemeMode
 import com.kingtech1120.gravity.core.model.AutonomyMode
+import com.kingtech1120.gravity.core.model.ReasoningEffort
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -33,7 +37,27 @@ data class GravityPreferences(
     val voiceName: String = "Atlas",
     val notificationsEnabled: Boolean = true,
     val developerVerboseLogs: Boolean = false,
-)
+    // Hermes Gateway & Agent Configuration (v0.2.0-alpha)
+    val hermesServerUrl: String = "",
+    val hermesProfileName: String = "Primary Hermes Gateway",
+    val hermesTrustedForPrivate: Boolean = false,
+    val agentSystemInstructions: String = "",
+    val agentMaxIterations: Int = 12,
+    val agentTimeoutSeconds: Int = 120,
+    val agentStreamingEnabled: Boolean = true,
+    val agentVerbosity: AgentVerbosity = AgentVerbosity.BALANCED,
+    val agentReasoningEffort: ReasoningEffort = ReasoningEffort.MEDIUM,
+) {
+    fun toAgentConfiguration(): AgentConfiguration = AgentConfiguration(
+        systemInstructions = agentSystemInstructions,
+        maxIterations = agentMaxIterations,
+        taskTimeoutSeconds = agentTimeoutSeconds,
+        verbosity = agentVerbosity,
+        reasoningEffort = agentReasoningEffort,
+        streamingEnabled = agentStreamingEnabled,
+        debugLogging = developerVerboseLogs,
+    )
+}
 
 @Singleton
 class GravityPreferencesDataSource @Inject constructor(
@@ -55,6 +79,16 @@ class GravityPreferencesDataSource @Inject constructor(
         val VOICE_NAME = stringPreferencesKey("voice_name")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val DEVELOPER_VERBOSE_LOGS = booleanPreferencesKey("developer_verbose_logs")
+
+        val HERMES_SERVER_URL = stringPreferencesKey("hermes_server_url")
+        val HERMES_PROFILE_NAME = stringPreferencesKey("hermes_profile_name")
+        val HERMES_TRUSTED_PRIVATE = booleanPreferencesKey("hermes_trusted_private")
+        val AGENT_SYSTEM_INSTRUCTIONS = stringPreferencesKey("agent_system_instructions")
+        val AGENT_MAX_ITERATIONS = intPreferencesKey("agent_max_iterations")
+        val AGENT_TIMEOUT_SECONDS = intPreferencesKey("agent_timeout_seconds")
+        val AGENT_STREAMING_ENABLED = booleanPreferencesKey("agent_streaming_enabled")
+        val AGENT_VERBOSITY = stringPreferencesKey("agent_verbosity")
+        val AGENT_REASONING_EFFORT = stringPreferencesKey("agent_reasoning_effort")
     }
 
     val preferences: Flow<GravityPreferences> = context.gravityDataStore.data.map { prefs ->
@@ -74,69 +108,56 @@ class GravityPreferencesDataSource @Inject constructor(
             voiceName = prefs[Keys.VOICE_NAME] ?: "Atlas",
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             developerVerboseLogs = prefs[Keys.DEVELOPER_VERBOSE_LOGS] ?: false,
+            hermesServerUrl = prefs[Keys.HERMES_SERVER_URL] ?: "",
+            hermesProfileName = prefs[Keys.HERMES_PROFILE_NAME] ?: "Primary Hermes Gateway",
+            hermesTrustedForPrivate = prefs[Keys.HERMES_TRUSTED_PRIVATE] ?: false,
+            agentSystemInstructions = prefs[Keys.AGENT_SYSTEM_INSTRUCTIONS] ?: "",
+            agentMaxIterations = prefs[Keys.AGENT_MAX_ITERATIONS] ?: 12,
+            agentTimeoutSeconds = prefs[Keys.AGENT_TIMEOUT_SECONDS] ?: 120,
+            agentStreamingEnabled = prefs[Keys.AGENT_STREAMING_ENABLED] ?: true,
+            agentVerbosity = prefs[Keys.AGENT_VERBOSITY]?.let { runCatching { AgentVerbosity.valueOf(it) }.getOrNull() } ?: AgentVerbosity.BALANCED,
+            agentReasoningEffort = prefs[Keys.AGENT_REASONING_EFFORT]?.let { runCatching { ReasoningEffort.valueOf(it) }.getOrNull() } ?: ReasoningEffort.MEDIUM,
         )
     }
 
-    suspend fun setOnboardingCompleted(completed: Boolean) {
-        context.gravityDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
-    }
-
-    suspend fun setThemeMode(mode: AppThemeMode) {
-        context.gravityDataStore.edit { it[Keys.THEME_MODE] = mode.name }
-    }
-
-    suspend fun setLanguageCode(code: String) {
-        context.gravityDataStore.edit { it[Keys.LANGUAGE_CODE] = code }
-    }
-
-    suspend fun setStartupSoundEnabled(enabled: Boolean) {
-        context.gravityDataStore.edit { it[Keys.STARTUP_SOUND_ENABLED] = enabled }
-    }
-
-    suspend fun setReducedMotionOverride(enabled: Boolean) {
-        context.gravityDataStore.edit { it[Keys.REDUCED_MOTION_OVERRIDE] = enabled }
-    }
-
-    suspend fun setGlobalAutonomyCap(mode: AutonomyMode) {
-        context.gravityDataStore.edit { it[Keys.GLOBAL_AUTONOMY_CAP] = mode.name }
-    }
+    suspend fun setOnboardingCompleted(completed: Boolean) { context.gravityDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed } }
+    suspend fun setThemeMode(mode: AppThemeMode) { context.gravityDataStore.edit { it[Keys.THEME_MODE] = mode.name } }
+    suspend fun setLanguageCode(code: String) { context.gravityDataStore.edit { it[Keys.LANGUAGE_CODE] = code } }
+    suspend fun setStartupSoundEnabled(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.STARTUP_SOUND_ENABLED] = enabled } }
+    suspend fun setReducedMotionOverride(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.REDUCED_MOTION_OVERRIDE] = enabled } }
+    suspend fun setGlobalAutonomyCap(mode: AutonomyMode) { context.gravityDataStore.edit { it[Keys.GLOBAL_AUTONOMY_CAP] = mode.name } }
 
     suspend fun setWorkspaceTreeUri(uri: String?, displayName: String) {
         context.gravityDataStore.edit {
-            if (uri == null) {
-                it.remove(Keys.WORKSPACE_TREE_URI)
-            } else {
-                it[Keys.WORKSPACE_TREE_URI] = uri
-            }
+            if (uri == null) it.remove(Keys.WORKSPACE_TREE_URI) else it[Keys.WORKSPACE_TREE_URI] = uri
             it[Keys.WORKSPACE_DISPLAY_NAME] = displayName
         }
     }
 
-    suspend fun setAutoMemoryCreation(enabled: Boolean) {
-        context.gravityDataStore.edit { it[Keys.AUTO_MEMORY_CREATION] = enabled }
+    suspend fun setAutoMemoryCreation(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.AUTO_MEMORY_CREATION] = enabled } }
+    suspend fun setAutoModelRouting(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.AUTO_MODEL_ROUTING] = enabled } }
+    suspend fun setPrivateProviderLock(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.PRIVATE_PROVIDER_LOCK] = enabled } }
+    suspend fun setLocalOnlyPreferred(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.LOCAL_ONLY_PREFERRED] = enabled } }
+    suspend fun setVoiceName(name: String) { context.gravityDataStore.edit { it[Keys.VOICE_NAME] = name } }
+    suspend fun setNotificationsEnabled(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled } }
+    suspend fun setDeveloperVerboseLogs(enabled: Boolean) { context.gravityDataStore.edit { it[Keys.DEVELOPER_VERBOSE_LOGS] = enabled } }
+
+    suspend fun setHermesConnection(url: String, profileName: String, trustedForPrivate: Boolean) {
+        context.gravityDataStore.edit {
+            it[Keys.HERMES_SERVER_URL] = url.trim().trimEnd('/')
+            it[Keys.HERMES_PROFILE_NAME] = profileName.trim().ifEmpty { "Primary Hermes Gateway" }
+            it[Keys.HERMES_TRUSTED_PRIVATE] = trustedForPrivate
+        }
     }
 
-    suspend fun setAutoModelRouting(enabled: Boolean) {
-        context.gravityDataStore.edit { it[Keys.AUTO_MODEL_ROUTING] = enabled }
-    }
-
-    suspend fun setPrivateProviderLock(enabled: Boolean) {
-        context.gravityDataStore.edit { it[Keys.PRIVATE_PROVIDER_LOCK] = enabled }
-    }
-
-    suspend fun setLocalOnlyPreferred(enabled: Boolean) {
-        context.gravityDataStore.edit { it[Keys.LOCAL_ONLY_PREFERRED] = enabled }
-    }
-
-    suspend fun setVoiceName(name: String) {
-        context.gravityDataStore.edit { it[Keys.VOICE_NAME] = name }
-    }
-
-    suspend fun setNotificationsEnabled(enabled: Boolean) {
-        context.gravityDataStore.edit { it[Keys.NOTIFICATIONS_ENABLED] = enabled }
-    }
-
-    suspend fun setDeveloperVerboseLogs(enabled: Boolean) {
-        context.gravityDataStore.edit { it[Keys.DEVELOPER_VERBOSE_LOGS] = enabled }
+    suspend fun setAgentConfiguration(config: AgentConfiguration) {
+        context.gravityDataStore.edit {
+            it[Keys.AGENT_SYSTEM_INSTRUCTIONS] = config.systemInstructions
+            it[Keys.AGENT_MAX_ITERATIONS] = config.maxIterations
+            it[Keys.AGENT_TIMEOUT_SECONDS] = config.taskTimeoutSeconds
+            it[Keys.AGENT_STREAMING_ENABLED] = config.streamingEnabled
+            it[Keys.AGENT_VERBOSITY] = config.verbosity.name
+            it[Keys.AGENT_REASONING_EFFORT] = config.reasoningEffort.name
+        }
     }
 }

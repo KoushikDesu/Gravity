@@ -2,15 +2,18 @@
 
 All notable changes to **Gravity** (by **King Tech 1120**) are documented in this file.
 
-## [v0.1.0-alpha] - Unreleased (Foundation Phase)
+## [v0.2.0-alpha] - Hermes Gateway & Runtime Integration
 
 ### Added
-- **Project & Build Foundation:** Multi-module Gradle Kotlin DSL project (`app`, `core:model`, `core:designsystem`, `core:security`, `core:datastore`, `core:database`, `core:storage`, `core:agent`) with version catalog (`gradle/libs.versions.toml`).
-- **Gravity Design System:** Translated Google Stitch design tokens (`GravityColors`, `GravityTypography`, `GravityShapes`, `GravitySpacing`) with dark, light, and system theme support plus reusable Compose components.
-- **Startup & Onboarding:** Native SplashScreen handoff to `KingTechSplashScreen` (particle convergence, `KING TECH 1120` light sweep, `KS` + `GRAVITY` reveal, reduced-motion support, optional startup sound toggle) and 7-step first-launch onboarding with DataStore persistence.
-- **Main Chat & Navigation Drawer:** Compose chat interface with top-left two-line menu, `KS` brand button, collapsible **Thinking & Activity** panel, persistent **Agent Task Controls** bar, approval card UI, and `ModalNavigationDrawer` with local Room conversation persistence (create, rename, pin, archive, delete with confirmation, search).
-- **Complete Settings Navigation:** `SettingsHubScreen` with search across all 21 settings categories and dedicated destinations for General, Appearance, Notifications, AI Providers & API Keys, Models & Routing, Agent Behavior & Autonomy, Project Permissions, Persistent Memory, Skills, Workspace & Storage, Terminal, Git, Voice, Privacy & Security, Developer Options, Diagnostics, Backup & Restore, and About.
-- **Permission & Security Architecture:** `AutonomyMode` (`PRIVATE`, `STANDARD`, `TURBO`), `ProjectPrivacyMode`, `PermissionPreset`, 17 `PermissionType` controls, `PermissionEvaluator` with critical-operation Turbo guards, `PermissionAuditEvent` Room persistence, and Android Keystore-backed `CredentialRepository`.
-- **Shared `AI_Workspace`:** Storage Access Framework (`ACTION_OPEN_DOCUMENT_TREE`) repository managing `AI_Workspace/{Projects,Memory,Skills,temp,Logs,Downloads,Backups,Exports}` with permission-revocation detection and reconnect flow.
-- **Agent Runtime Interfaces:** Clean contracts for `AgentRuntime`, `AgentSession`, `ToolRegistry`, `ToolExecutor`, `ModelRouter`, `MemoryRepository`, `SkillRegistry`, and `ExecutionEnvironment` ready for Hermes integration.
-- **Documentation:** Full product, design, permissions, architecture, versioning, and implementation status docs in `docs/`.
+- **Hermes Agent Research (`docs/HERMES_RESEARCH.md` & `docs/AGENT_RUNTIME.md`):** Documented `NousResearch/hermes-agent` (MIT license), `api_server.py` (`hermes gateway`, port `8642`, `/v1/chat/completions`, `/v1/models`, `API_SERVER_KEY` Bearer auth), SQLite FTS5 sessions, `SKILL.md`, and Android/Termux compatibility constraints.
+- **Hermes Gateway Runtime (`HermesGatewayRuntime`):** Implemented `AgentRuntime` and `AgentConnection` over HTTPS (with localhost HTTP allowed for local dev), Android Keystore Bearer token auth, SSE token streaming, health check (`GET /v1/models`), cancellation, pause/resume hooks, and bounded transient-error retries.
+- **Private Project & Permission Enforcement:** Enforces `ProjectPrivacyMode.PRIVATE` provider/gateway trust boundaries and routes tool evaluations through `PermissionEvaluator` with `PermissionAuditEvent` logging and sensitive-argument redaction (`ToolInvocationRecord.redactedArguments()`).
+- **Typed Error Classification (`HermesErrorClassifier`):** Maps HTTP status codes and network exceptions to 14 typed `AgentError` variants with retry-safety guards.
+- **UI & Activity History Wiring:** Connected `ChatViewModel` to live streaming responses, updated Settings (`AI providers & API keys` for Hermes Gateway setup/test, `Agent behavior` for system instructions/streaming/verbosity/reasoning effort), and added filterable `AgentActivityScreen` event history.
+- **Tests:** Added unit tests in `:core:agent` (`HermesAgentTests`) and `:core:security` (`PermissionEvaluatorTest`).
+
+## [v0.1.0-alpha] - Foundation Phase
+
+### Added
+- Multi-module Gradle Kotlin DSL project (`app`, `core:model`, `core:designsystem`, `core:security`, `core:datastore`, `core:database`, `core:storage`, `core:agent`).
+- `GravityTheme` design system, `KingTechSplashScreen`, 7-step `OnboardingScreen`, `MainChatScreen`, `GravityDrawerContent`, 21-category `SettingsHubScreen`, `ProjectPermissionsScreen`, `AndroidKeystoreCredentialRepository`, and `SafWorkspaceRepository`.

@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -34,14 +35,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kingtech1120.gravity.core.designsystem.components.GravityBadge
 import com.kingtech1120.gravity.core.designsystem.components.GravityButton
 import com.kingtech1120.gravity.core.designsystem.components.GravityCard
+import com.kingtech1120.gravity.core.designsystem.components.GravityStatusIndicator
 import com.kingtech1120.gravity.core.designsystem.components.GravitySwitch
 import com.kingtech1120.gravity.core.designsystem.components.GravityTextField
 import com.kingtech1120.gravity.core.designsystem.components.GravityTopBar
 import com.kingtech1120.gravity.core.designsystem.theme.GravityTheme
 import com.kingtech1120.gravity.core.designsystem.theme.GravityTypography
+import com.kingtech1120.gravity.core.model.AgentRuntimeStatus
+import com.kingtech1120.gravity.core.model.AgentVerbosity
 import com.kingtech1120.gravity.core.model.AppLanguage
 import com.kingtech1120.gravity.core.model.AppThemeMode
 import com.kingtech1120.gravity.core.model.AutonomyMode
+import com.kingtech1120.gravity.core.model.ReasoningEffort
 
 @Composable
 fun SettingsDetailScreen(
@@ -143,12 +148,120 @@ fun SettingsDetailScreen(
                 }
 
                 "providers" -> {
+                    var hermesUrl by remember(uiState.prefs.hermesServerUrl) { mutableStateOf(uiState.prefs.hermesServerUrl) }
+                    var hermesProfile by remember(uiState.prefs.hermesProfileName) { mutableStateOf(uiState.prefs.hermesProfileName) }
+                    var hermesToken by remember { mutableStateOf("") }
+                    var hermesTrustedPrivate by remember(uiState.prefs.hermesTrustedForPrivate) {
+                        mutableStateOf(uiState.prefs.hermesTrustedForPrivate)
+                    }
+
+                    GravityCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Hermes Agent Gateway", style = GravityTypography.labelLarge, color = colors.onSurface)
+                            GravityStatusIndicator(
+                                label = uiState.runtimeStatus.displayName,
+                                dotColor = when (uiState.runtimeStatus) {
+                                    AgentRuntimeStatus.CONNECTED -> colors.success
+                                    AgentRuntimeStatus.ERROR -> colors.error
+                                    AgentRuntimeStatus.CONNECTING, AgentRuntimeStatus.RECONNECTING -> colors.warning
+                                    AgentRuntimeStatus.DISCONNECTED -> colors.textMuted
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            "Connect to your Hermes api_server (`hermes gateway`, default port 8642). Remote hosts require HTTPS; localhost allows HTTP for dev.",
+                            style = GravityTypography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        GravityTextField(
+                            value = hermesProfile,
+                            onValueChange = { hermesProfile = it },
+                            placeholder = "Gateway profile name",
+                            leadingIcon = Icons.Default.Hub,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        GravityTextField(
+                            value = hermesUrl,
+                            onValueChange = { hermesUrl = it },
+                            placeholder = "https://hermes.example.com or http://10.0.2.2:8642",
+                            leadingIcon = Icons.Default.Hub,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        GravityTextField(
+                            value = hermesToken,
+                            onValueChange = { hermesToken = it },
+                            placeholder = if (uiState.hermesHasStoredToken) "Token stored in Keystore (enter to replace)" else "API_SERVER_KEY (stored in Android Keystore)",
+                            leadingIcon = Icons.Default.Key,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("Trusted for Private projects", style = GravityTypography.bodySmall, color = colors.textSecondary)
+                            GravitySwitch(checked = hermesTrustedPrivate, onCheckedChange = { hermesTrustedPrivate = it })
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            GravityButton(
+                                text = "Save",
+                                onClick = {
+                                    viewModel.saveHermesGateway(hermesUrl, hermesProfile, hermesToken, hermesTrustedPrivate)
+                                    hermesToken = ""
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            GravityButton(
+                                text = "Test",
+                                isPrimary = false,
+                                onClick = {
+                                    viewModel.saveHermesGateway(hermesUrl, hermesProfile, hermesToken, hermesTrustedPrivate)
+                                    viewModel.testHermesConnection(hermesUrl, hermesProfile, hermesTrustedPrivate)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (uiState.runtimeStatus == AgentRuntimeStatus.CONNECTED || uiState.hermesHasStoredToken) {
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (uiState.runtimeStatus == AgentRuntimeStatus.CONNECTED) {
+                                    GravityButton(
+                                        text = "Disconnect",
+                                        isPrimary = false,
+                                        onClick = viewModel::disconnectHermes,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                if (uiState.hermesHasStoredToken) {
+                                    GravityButton(
+                                        text = "Clear token",
+                                        isPrimary = false,
+                                        isDestructive = true,
+                                        onClick = viewModel::clearHermesToken,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                        uiState.hermesHealthMessage?.let { msg ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(msg, style = GravityTypography.monoSmall, color = colors.electricBlue)
+                        }
+                    }
+
                     var providerName by remember { mutableStateOf("Anthropic") }
                     var rawKey by remember { mutableStateOf("") }
                     var approvedPrivate by remember { mutableStateOf(false) }
 
                     GravityCard {
-                        Text("Add provider key (Android Keystore)", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Text("Direct provider keys (Android Keystore)", style = GravityTypography.labelLarge, color = colors.onSurface)
                         Spacer(Modifier.height(8.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("Anthropic", "Google AI Studio", "OpenAI").forEach { name ->
@@ -201,6 +314,66 @@ fun SettingsDetailScreen(
                                 IconButton(onClick = { viewModel.deleteProvider(provider.id) }) {
                                     Icon(Icons.Default.Delete, contentDescription = "Delete key", tint = colors.error)
                                 }
+                            }
+                        }
+                    }
+                }
+
+                "agent_behavior" -> {
+                    val currentConfig = uiState.prefs.toAgentConfiguration()
+                    var instructions by remember(currentConfig.systemInstructions) {
+                        mutableStateOf(currentConfig.systemInstructions)
+                    }
+
+                    GravityCard {
+                        Text("System instructions (Local -> Hermes)", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(8.dp))
+                        GravityTextField(
+                            value = instructions,
+                            onValueChange = { instructions = it },
+                            placeholder = "Optional developer instructions sent with requests...",
+                            singleLine = false,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        GravityButton(
+                            text = "Save instructions",
+                            onClick = { viewModel.saveAgentConfiguration(currentConfig.copy(systemInstructions = instructions)) },
+                        )
+                    }
+
+                    ToggleCard(
+                        title = "SSE response streaming",
+                        subtitle = "Stream assistant tokens incrementally from Hermes /v1/chat/completions.",
+                        checked = currentConfig.streamingEnabled,
+                        onCheckedChange = { viewModel.saveAgentConfiguration(currentConfig.copy(streamingEnabled = it)) },
+                    )
+
+                    GravityCard {
+                        Text("Response verbosity", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AgentVerbosity.entries.forEach { v ->
+                                GravityButton(
+                                    text = v.displayName,
+                                    isPrimary = currentConfig.verbosity == v,
+                                    onClick = { viewModel.saveAgentConfiguration(currentConfig.copy(verbosity = v)) },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                    }
+
+                    GravityCard {
+                        Text("Reasoning effort", style = GravityTypography.labelLarge, color = colors.onSurface)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ReasoningEffort.entries.forEach { effort ->
+                                GravityButton(
+                                    text = effort.displayName,
+                                    isPrimary = currentConfig.reasoningEffort == effort,
+                                    onClick = { viewModel.saveAgentConfiguration(currentConfig.copy(reasoningEffort = effort)) },
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
                         }
                     }
@@ -299,10 +472,10 @@ fun SettingsDetailScreen(
                     GravityCard {
                         Text("Gravity by King Tech 1120", style = GravityTypography.headlineSmall, color = colors.onSurface)
                         Spacer(Modifier.height(6.dp))
-                        Text("Version: v0.1.0-alpha (Foundation Phase)", style = GravityTypography.monoSmall, color = colors.electricBlue)
+                        Text("Version: v0.2.0-alpha (Hermes Gateway Integration)", style = GravityTypography.monoSmall, color = colors.electricBlue)
                         Spacer(Modifier.height(8.dp))
                         Text(
-                            "Android-native autonomous AI coding agent. Built with Kotlin, Jetpack Compose, Room, DataStore, Android Keystore, and Storage Access Framework.",
+                            "Android-native autonomous AI coding agent. Built with Kotlin, Jetpack Compose, Room, DataStore, Android Keystore, Storage Access Framework, and Hermes Gateway.",
                             style = GravityTypography.bodyMedium,
                             color = colors.textSecondary,
                         )

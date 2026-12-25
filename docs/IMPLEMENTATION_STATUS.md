@@ -1,23 +1,17 @@
-# Implementation Status (`v0.1.0-alpha`)
+# Implementation Status (`v0.2.0-alpha`)
 
-## Completed (Foundation Phase)
-- Gradle multi-module setup (`app`, `core:model`, `core:designsystem`, `core:security`, `core:datastore`, `core:database`, `core:storage`, `core:agent`) with version catalog (`gradle/libs.versions.toml`).
-- `GravityTheme` design system (dark, light, system) matching Google Stitch tokens.
-- `KingTechSplashScreen` with particle convergence, `KING TECH 1120` sweep, `KS` + `GRAVITY` reveal, reduced-motion mode, and optional synthesized electronic chime.
-- 7-step `OnboardingScreen` with skip support and DataStore persistence.
-- `MainChatScreen` & `GravityDrawerContent` with Room-backed conversation CRUD (create, rename, pin, archive, delete confirmation, search), collapsible Thinking & Activity panel, persistent Agent Task Controls bar, and approval card UI.
-- Complete 21-category `SettingsHubScreen` and sub-screens.
-- `PermissionEvaluator` + `ProjectPermissionsScreen` (Private, Standard, Turbo, 5 presets, 17 granular tools, critical-op Turbo guard, audit log).
-- `AndroidKeystoreCredentialRepository` (AES-256-GCM Keystore-backed encrypted API key storage + masking).
-- `SafWorkspaceRepository` (`ACTION_OPEN_DOCUMENT_TREE` for `AI_Workspace` subfolders + revocation detection).
-- `core:agent` runtime interfaces for future Hermes integration.
+## Completed (Phase 1 & Phase 2)
+- **Foundation (`v0.1.0-alpha`):** Gradle multi-module setup, `GravityTheme` design system, `KingTechSplashScreen`, 7-step onboarding, Room conversation/project/policy/audit persistence, DataStore preferences, Android Keystore credential vault, and SAF `AI_Workspace`.
+- **Hermes Research & Architecture (`v0.2.0-alpha`):** Verified `NousResearch/hermes-agent` interfaces (`docs/HERMES_RESEARCH.md`, `docs/AGENT_RUNTIME.md`) and selected a remote/hybrid Hermes Gateway architecture.
+- **Hermes Gateway Runtime:** `HermesGatewayRuntime` implementing `AgentRuntime` and `AgentConnection` (`/v1/models` health check, `/v1/chat/completions` SSE streaming, Keystore Bearer auth, HTTPS enforcement, cancellation, bounded transient retries).
+- **Chat & Activity Integration:** Live streaming responses in `MainChatScreen`, truthful Thinking & Activity step updates, filterable `AgentActivityScreen` event log, and `Agent behavior` + `Hermes Agent Gateway` settings UI.
+- **Permission & Privacy Enforcement:** Private-project gateway trust enforcement, `PermissionEvaluator` integration in `HermesToolRegistry`, and sensitive-argument redaction.
 
-## Partially Implemented / UI Foundations (Backend Pending)
-- AI Provider HTTP execution & streaming (Phase 2)
-- Intelligent Model Router live health/cooldown probes (Phase 2)
-- Workspace Code Editor file I/O & Terminal/Git execution (Phase 3)
-- Persistent Memory embeddings/vector search & Skill runner (Phase 4)
-- Voice Typing & Gravity Live audio pipeline (Phase 4)
+## Partially Implemented / Pending Future Phases
+- Intelligent multi-provider model routing & fallback hierarchy execution (Phase 3 / Prompt 04)
+- Workspace Code Editor file I/O, sandboxed Terminal bridge, & Git execution (Future Phase)
+- Persistent Memory embeddings/vector search & `SKILL.md` package runner (Future Phase)
+- Voice Typing & Gravity Live audio pipeline (Future Phase)
 
 ## Next Recommended Milestone
-**Prompt 03 (`v0.2.0-alpha`):** Hermes integration research & adapter, real provider HTTP clients, streaming chat responses, and live Thinking & Activity event emission.
+**Prompt 04 (`v0.3.0-alpha`):** Intelligent model routing, multi-provider adapters, and fallback/cooldown management.

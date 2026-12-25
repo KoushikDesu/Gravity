@@ -153,6 +153,7 @@ fun GravityNavHost() {
         composable(GravityDestinations.AGENT_ACTIVITY) {
             AgentActivityScreen(
                 activeTask = chatState.activeTask,
+                activityLog = chatState.activityLog,
                 onBack = { navController.popBackStack() },
                 onPause = chatViewModel::pauseActiveTask,
                 onResume = chatViewModel::resumeActiveTask,

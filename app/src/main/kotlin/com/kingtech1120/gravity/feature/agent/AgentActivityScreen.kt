@@ -16,6 +16,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.kingtech1120.gravity.core.designsystem.components.GravityBadge
@@ -25,18 +29,33 @@ import com.kingtech1120.gravity.core.designsystem.components.GravityEmptyState
 import com.kingtech1120.gravity.core.designsystem.components.GravityTopBar
 import com.kingtech1120.gravity.core.designsystem.theme.GravityTheme
 import com.kingtech1120.gravity.core.designsystem.theme.GravityTypography
+import com.kingtech1120.gravity.core.model.AgentEvent
 import com.kingtech1120.gravity.core.model.AgentTask
 import com.kingtech1120.gravity.core.model.AgentTaskStatus
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun AgentActivityScreen(
     activeTask: AgentTask?,
+    activityLog: List<AgentEvent>,
     onBack: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
 ) {
     val colors = GravityTheme.colors
+    var filter by remember { mutableStateOf("All") }
+
+    val filteredEvents = remember(activityLog, filter) {
+        when (filter) {
+            "Errors" -> activityLog.filterIsInstance<AgentEvent.Error>()
+            "Completed" -> activityLog.filterIsInstance<AgentEvent.Completed>()
+            "Tools" -> activityLog.filter { it is AgentEvent.ToolSelected || it is AgentEvent.WaitingForApproval }
+            else -> activityLog.filterNot { it is AgentEvent.Delta }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -46,14 +65,30 @@ fun AgentActivityScreen(
     ) {
         GravityTopBar(
             title = "Agent activity",
-            subtitle = activeTask?.let { "Gravity Agent • ${it.status.displayName}" } ?: "Idle",
+            subtitle = activeTask?.let { "Hermes • ${it.status.displayName}" } ?: "${filteredEvents.size} recorded events",
             onBack = onBack,
         )
 
-        if (activeTask == null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            listOf("All", "Errors", "Completed", "Tools").forEach { tab ->
+                GravityButton(
+                    text = tab,
+                    isPrimary = filter == tab,
+                    onClick = { filter = tab },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        if (activeTask == null && filteredEvents.isEmpty()) {
             GravityEmptyState(
-                title = "No active agent task",
-                subtitle = "When Gravity executes plans, edits files, or delegates to subagents, live structured events appear here.",
+                title = "No agent activity yet",
+                subtitle = "Send a message in chat to view live Hermes session events, tool calls, approvals, and diagnostics.",
                 icon = Icons.Default.Bolt,
                 modifier = Modifier.weight(1f),
             )
@@ -62,69 +97,83 @@ fun AgentActivityScreen(
                 modifier = Modifier
                     .weight(1f)
                     .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item {
+                activeTask?.let { task ->
+                    item(key = "active_task") {
+                        GravityCard(borderColor = colors.electricBlue) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Active task", style = GravityTypography.labelMedium, color = colors.electricBlue)
+                                Text(
+                                    "Step ${task.currentStepIndex}/${task.totalSteps}",
+                                    style = GravityTypography.monoSmall,
+                                    color = colors.electricBlue,
+                                )
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(task.objective, style = GravityTypography.headlineSmall, color = colors.onSurface)
+                            Spacer(Modifier.height(6.dp))
+                            Text("Session: ${task.sessionId}", style = GravityTypography.monoSmall, color = colors.textMuted)
+                        }
+                    }
+                }
+
+                items(filteredEvents, key = { "${it.taskId}_${it.timestampEpochMs}_${it::class.simpleName}" }) { event ->
+                    val timeStr = remember(event.timestampEpochMs) {
+                        SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(event.timestampEpochMs))
+                    }
+                    val (label, summary, badgeColor) = when (event) {
+                        is AgentEvent.Started -> Triple("Started", event.objective, colors.electricBlue)
+                        is AgentEvent.Planning -> Triple("Planning", event.summary, colors.electricBlue)
+                        is AgentEvent.Error -> Triple("Error", event.message, colors.error)
+                        is AgentEvent.Completed -> Triple("Completed", event.summary.take(120), colors.success)
+                        is AgentEvent.Cancelled -> Triple("Cancelled", event.note, colors.warning)
+                        is AgentEvent.RetryStarted -> Triple("Retry ${event.attempt}", event.reason, colors.warning)
+                        is AgentEvent.WaitingForApproval -> Triple("Approval", event.request.title, colors.warning)
+                        is AgentEvent.ToolSelected -> Triple("Tool", event.record.toolName, colors.electricBlue)
+                        else -> Triple(event::class.simpleName ?: "Event", event.taskId, colors.textSecondary)
+                    }
+
                     GravityCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
-                            Text("Current objective", style = GravityTypography.labelMedium, color = colors.textMuted)
-                            Text(
-                                "Step ${activeTask.currentStepIndex} of ${activeTask.totalSteps}",
-                                style = GravityTypography.monoSmall,
-                                color = colors.electricBlue,
-                            )
+                            GravityBadge(text = label, color = badgeColor)
+                            Text(timeStr, style = GravityTypography.monoSmall, color = colors.textMuted)
                         }
                         Spacer(Modifier.height(6.dp))
-                        Text(activeTask.objective, style = GravityTypography.headlineSmall, color = colors.onSurface)
-                        Spacer(Modifier.height(10.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Model: ${activeTask.modelName}", style = GravityTypography.monoSmall, color = colors.textSecondary)
-                            Text("Tokens: ${activeTask.tokenCount}", style = GravityTypography.monoSmall, color = colors.textSecondary)
-                        }
+                        Text(summary, style = GravityTypography.bodySmall, color = colors.onSurface)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Task: ${event.taskId}", style = GravityTypography.monoSmall, color = colors.textMuted)
                     }
                 }
-
-                items(activeTask.steps, key = { it.id }) { step ->
-                    GravityCard {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(step.label, style = GravityTypography.bodyMedium, color = colors.onSurface)
-                            GravityBadge(text = step.status.displayName)
-                        }
-                        if (step.detail.isNotBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            Text(step.detail, style = GravityTypography.bodySmall, color = colors.textSecondary)
-                        }
-                    }
-                }
+                item { Spacer(Modifier.height(16.dp)) }
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                GravityButton(
-                    text = if (activeTask.status == AgentTaskStatus.PAUSED) "Resume" else "Pause",
-                    isPrimary = false,
-                    onClick = if (activeTask.status == AgentTaskStatus.PAUSED) onResume else onPause,
-                    modifier = Modifier.weight(1f),
-                )
-                GravityButton(
-                    text = "Stop",
-                    isDestructive = true,
-                    onClick = onStop,
-                    modifier = Modifier.weight(1f),
-                )
+            activeTask?.let { task ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    GravityButton(
+                        text = if (task.status == AgentTaskStatus.PAUSED) "Resume" else "Pause",
+                        isPrimary = false,
+                        onClick = if (task.status == AgentTaskStatus.PAUSED) onResume else onPause,
+                        modifier = Modifier.weight(1f),
+                    )
+                    GravityButton(
+                        text = "Stop",
+                        isDestructive = true,
+                        onClick = onStop,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }

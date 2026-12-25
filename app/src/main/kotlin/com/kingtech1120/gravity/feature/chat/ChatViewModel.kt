@@ -6,15 +6,19 @@ import com.kingtech1120.gravity.core.agent.AgentRequest
 import com.kingtech1120.gravity.core.agent.AgentRuntime
 import com.kingtech1120.gravity.core.agent.AgentSession
 import com.kingtech1120.gravity.core.database.ConversationRepository
+import com.kingtech1120.gravity.core.database.PermissionRepository
 import com.kingtech1120.gravity.core.database.ProjectRepository
 import com.kingtech1120.gravity.core.datastore.GravityPreferencesDataSource
 import com.kingtech1120.gravity.core.model.AgentEvent
+import com.kingtech1120.gravity.core.model.AgentRuntimeStatus
 import com.kingtech1120.gravity.core.model.AgentTask
 import com.kingtech1120.gravity.core.model.AgentTaskStatus
+import com.kingtech1120.gravity.core.model.ApprovalResult
 import com.kingtech1120.gravity.core.model.Conversation
 import com.kingtech1120.gravity.core.model.Message
 import com.kingtech1120.gravity.core.model.MessageRole
 import com.kingtech1120.gravity.core.model.PermissionPolicy
+import com.kingtech1120.gravity.core.model.PermissionScope
 import com.kingtech1120.gravity.core.model.ThinkingStep
 import com.kingtech1120.gravity.core.model.WorkspaceConfig
 import com.kingtech1120.gravity.core.storage.WorkspaceRepository
@@ -25,6 +29,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -37,12 +42,15 @@ data class ChatUiState(
     val activeConversationId: String? = null,
     val activeConversationTitle: String = "Gravity Agent",
     val messages: List<Message> = emptyList(),
+    val streamingMessage: Message? = null,
     val searchQuery: String = "",
     val workspace: WorkspaceConfig = WorkspaceConfig(),
     val projectCount: Int = 0,
     val activeTask: AgentTask? = null,
     val isGenerating: Boolean = false,
-    val runtimeStatusLabel: String = "Foundation • Hermes Pending",
+    val runtimeStatus: AgentRuntimeStatus = AgentRuntimeStatus.DISCONNECTED,
+    val runtimeStatusLabel: String = "Hermes • Disconnected",
+    val activityLog: List<AgentEvent> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -50,6 +58,7 @@ data class ChatUiState(
 class ChatViewModel @Inject constructor(
     private val conversationRepository: ConversationRepository,
     private val projectRepository: ProjectRepository,
+    private val permissionRepository: PermissionRepository,
     private val workspaceRepository: WorkspaceRepository,
     private val preferencesDataSource: GravityPreferencesDataSource,
     private val agentRuntime: AgentRuntime,
@@ -59,6 +68,8 @@ class ChatViewModel @Inject constructor(
     private val activeConversationId = MutableStateFlow<String?>(null)
     private val activeTask = MutableStateFlow<AgentTask?>(null)
     private val isGenerating = MutableStateFlow(false)
+    private val streamingMessage = MutableStateFlow<Message?>(null)
+    private val activityLog = MutableStateFlow<List<AgentEvent>>(emptyList())
 
     private var activeSession: AgentSession? = null
     private var sessionJob: Job? = null
@@ -75,35 +86,51 @@ class ChatViewModel @Inject constructor(
         conversationsFlow,
         activeConversationId,
         messagesFlow,
+        streamingMessage,
         workspaceRepository.workspaceConfig,
         projectRepository.observeProjects(),
         activeTask,
         isGenerating,
+        agentRuntime.status,
+        activityLog,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val conversations = values[0] as List<Conversation>
         val selectedId = values[1] as String?
         @Suppress("UNCHECKED_CAST")
-        val messages = values[2] as List<Message>
-        val workspace = values[3] as WorkspaceConfig
+        val persistedMessages = values[2] as List<Message>
+        val liveStreaming = values[3] as Message?
+        val workspace = values[4] as WorkspaceConfig
         @Suppress("UNCHECKED_CAST")
-        val projects = values[4] as List<com.kingtech1120.gravity.core.model.Project>
-        val task = values[5] as AgentTask?
-        val generating = values[6] as Boolean
+        val projects = values[5] as List<com.kingtech1120.gravity.core.model.Project>
+        val task = values[6] as AgentTask?
+        val generating = values[7] as Boolean
+        val status = values[8] as AgentRuntimeStatus
+        @Suppress("UNCHECKED_CAST")
+        val events = values[9] as List<AgentEvent>
 
         val effectiveId = selectedId ?: conversations.firstOrNull()?.id
         val title = conversations.firstOrNull { it.id == effectiveId }?.title ?: "Gravity Agent"
+        val combinedMessages = if (liveStreaming != null && liveStreaming.conversationId == effectiveId) {
+            persistedMessages + liveStreaming
+        } else {
+            persistedMessages
+        }
+
         ChatUiState(
             conversations = conversations,
             activeConversationId = effectiveId,
             activeConversationTitle = title,
-            messages = messages,
+            messages = combinedMessages,
+            streamingMessage = liveStreaming,
             searchQuery = searchQuery.value,
             workspace = workspace,
             projectCount = projects.size,
             activeTask = task,
             isGenerating = generating,
-            runtimeStatusLabel = if (agentRuntime.isConnected) "Auto • Connected" else "Auto • Hermes Pending",
+            runtimeStatus = status,
+            runtimeStatusLabel = "Hermes • ${status.displayName}",
+            activityLog = events,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -137,32 +164,24 @@ class ChatViewModel @Inject constructor(
     }
 
     fun renameConversation(id: String, newTitle: String) {
-        viewModelScope.launch {
-            conversationRepository.renameConversation(id, newTitle)
-        }
+        viewModelScope.launch { conversationRepository.renameConversation(id, newTitle) }
     }
 
     fun togglePin(id: String, currentlyPinned: Boolean) {
-        viewModelScope.launch {
-            conversationRepository.setPinned(id, !currentlyPinned)
-        }
+        viewModelScope.launch { conversationRepository.setPinned(id, !currentlyPinned) }
     }
 
     fun archiveConversation(id: String) {
         viewModelScope.launch {
             conversationRepository.archiveConversation(id)
-            if (activeConversationId.value == id) {
-                activeConversationId.value = null
-            }
+            if (activeConversationId.value == id) activeConversationId.value = null
         }
     }
 
     fun deleteConversation(id: String) {
         viewModelScope.launch {
             conversationRepository.deleteConversation(id)
-            if (activeConversationId.value == id) {
-                activeConversationId.value = null
-            }
+            if (activeConversationId.value == id) activeConversationId.value = null
         }
     }
 
@@ -175,6 +194,12 @@ class ChatViewModel @Inject constructor(
                 activeConversationId.value = it
             }
             val now = System.currentTimeMillis()
+            val priorMessages = conversationRepository.observeMessages(convId).first()
+            val historyPairs = priorMessages.takeLast(12).map {
+                val role = if (it.role == MessageRole.USER) "user" else "assistant"
+                role to it.content
+            }
+
             conversationRepository.addMessage(
                 Message(
                     id = UUID.randomUUID().toString(),
@@ -185,91 +210,148 @@ class ChatViewModel @Inject constructor(
                 ),
             )
 
+            val prefs = preferencesDataSource.preferences.first()
+            val activeProjectId = uiState.value.conversations.firstOrNull { it.id == convId }?.projectId ?: "default"
+            val policy = permissionRepository.observePolicy(activeProjectId).first()
+
             isGenerating.value = true
             val session = agentRuntime.startSession(
                 AgentRequest(
                     conversationId = convId,
-                    projectId = null,
+                    projectId = activeProjectId,
                     prompt = text,
-                    policy = PermissionPolicy(projectId = "default"),
+                    policy = policy,
+                    configuration = prefs.toAgentConfiguration(),
+                    history = historyPairs,
                 ),
             )
             activeSession = session
 
+            val assistantMsgId = UUID.randomUUID().toString()
             val steps = mutableListOf<ThinkingStep>()
-            var responseBody = ""
-            var statusBadge = "Runtime pending"
+            val buffer = StringBuilder()
+            var finalStatusBadge = "Streaming"
+            val startedMs = System.currentTimeMillis()
 
             sessionJob?.cancel()
             sessionJob = launch {
                 session.events.collect { event ->
+                    activityLog.value = (listOf(event) + activityLog.value).take(200)
                     when (event) {
                         is AgentEvent.Started -> {
+                            steps.add(ThinkingStep(UUID.randomUUID().toString(), "Started Hermes session", status = AgentTaskStatus.STARTING))
+                            activeTask.value = AgentTask(
+                                id = event.taskId,
+                                sessionId = event.sessionId,
+                                conversationId = convId,
+                                projectId = activeProjectId,
+                                objective = event.objective,
+                                currentStepIndex = 1,
+                                totalSteps = 3,
+                                status = AgentTaskStatus.STARTING,
+                                modelName = "hermes-agent",
+                                providerName = agentRuntime.runtimeName,
+                                steps = steps.toList(),
+                            )
+                        }
+                        is AgentEvent.Planning -> {
+                            steps.add(ThinkingStep(UUID.randomUUID().toString(), event.summary, status = AgentTaskStatus.PLANNING))
+                            activeTask.value = activeTask.value?.copy(
+                                currentStepIndex = 2,
+                                status = AgentTaskStatus.PLANNING,
+                                steps = steps.toList(),
+                            )
+                        }
+                        is AgentEvent.Delta -> {
+                            buffer.append(event.textChunk)
+                            activeTask.value = activeTask.value?.copy(
+                                currentStepIndex = 3,
+                                status = AgentTaskStatus.EXECUTING,
+                            )
+                            streamingMessage.value = Message(
+                                id = assistantMsgId,
+                                conversationId = convId,
+                                role = MessageRole.ASSISTANT,
+                                content = buffer.toString(),
+                                timestampEpochMs = System.currentTimeMillis(),
+                                elapsedLabel = String.format("%.1fs", (System.currentTimeMillis() - startedMs) / 1000.0),
+                                statusBadge = "Streaming",
+                                thinkingSteps = steps.toList(),
+                            )
+                        }
+                        is AgentEvent.RetryStarted -> {
                             steps.add(
                                 ThinkingStep(
-                                    id = UUID.randomUUID().toString(),
-                                    label = "Received prompt & checked runtime",
+                                    UUID.randomUUID().toString(),
+                                    "Retry ${event.attempt}/${event.maxAttempts}: ${event.reason}",
                                     status = AgentTaskStatus.RUNNING,
                                 ),
                             )
-                            activeTask.value = AgentTask(
-                                id = event.taskId,
+                        }
+                        is AgentEvent.WaitingForApproval -> {
+                            activeTask.value = activeTask.value?.copy(status = AgentTaskStatus.WAITING_FOR_APPROVAL)
+                            streamingMessage.value = Message(
+                                id = assistantMsgId,
                                 conversationId = convId,
-                                projectId = null,
-                                objective = event.objective,
-                                currentStepIndex = 1,
-                                totalSteps = 2,
-                                status = AgentTaskStatus.RUNNING,
-                                modelName = "Unconfigured",
-                                providerName = "Hermes (Pending)",
-                                steps = steps.toList(),
+                                role = MessageRole.ASSISTANT,
+                                content = buffer.toString().ifBlank { "Waiting for user approval..." },
+                                timestampEpochMs = System.currentTimeMillis(),
+                                statusBadge = "Approval required",
+                                thinkingSteps = steps.toList(),
+                                pendingApproval = event.request,
                             )
                         }
                         is AgentEvent.Error -> {
-                            steps.add(
-                                ThinkingStep(
-                                    id = UUID.randomUUID().toString(),
-                                    label = "Agent runtime not yet connected",
-                                    detail = event.message,
-                                    status = AgentTaskStatus.FAILED,
-                                ),
-                            )
-                            responseBody = event.message
-                            statusBadge = "Phase 2 pending"
-                            activeTask.value = activeTask.value?.copy(
-                                status = AgentTaskStatus.FAILED,
-                                steps = steps.toList(),
-                            )
+                            steps.add(ThinkingStep(UUID.randomUUID().toString(), event.message, status = AgentTaskStatus.FAILED))
+                            if (buffer.isEmpty()) buffer.append(event.message)
+                            finalStatusBadge = "Error"
+                            activeTask.value = activeTask.value?.copy(status = AgentTaskStatus.FAILED, steps = steps.toList())
                         }
                         is AgentEvent.Completed -> {
-                            responseBody = event.summary
-                            statusBadge = "Completed"
+                            steps.add(ThinkingStep(UUID.randomUUID().toString(), "Completed", status = AgentTaskStatus.COMPLETED))
+                            if (buffer.isEmpty() && event.summary.isNotBlank()) buffer.append(event.summary)
+                            finalStatusBadge = "Completed"
                             activeTask.value = null
                         }
                         is AgentEvent.Cancelled -> {
-                            responseBody = event.note
-                            statusBadge = "Cancelled"
+                            steps.add(ThinkingStep(UUID.randomUUID().toString(), event.note, status = AgentTaskStatus.CANCELLED))
+                            if (buffer.isEmpty()) buffer.append(event.note)
+                            finalStatusBadge = "Cancelled"
                             activeTask.value = null
                         }
                         else -> Unit
                     }
                 }
 
+                val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
+                streamingMessage.value = null
                 conversationRepository.addMessage(
                     Message(
-                        id = UUID.randomUUID().toString(),
+                        id = assistantMsgId,
                         conversationId = convId,
                         role = MessageRole.ASSISTANT,
-                        content = responseBody.ifBlank { "Saved locally." },
+                        content = buffer.toString().ifBlank { "No response received." },
                         timestampEpochMs = System.currentTimeMillis(),
-                        elapsedLabel = "0.1s",
-                        statusBadge = statusBadge,
+                        elapsedLabel = String.format("%.1fs", elapsedSec),
+                        statusBadge = finalStatusBadge,
                         thinkingSteps = steps.toList(),
-                        isMockOrPlaceholder = !agentRuntime.isConnected,
                     ),
                 )
                 isGenerating.value = false
             }
+        }
+    }
+
+    fun approvePending(requestId: String, approved: Boolean) {
+        viewModelScope.launch {
+            activeSession?.submitApproval(
+                ApprovalResult(
+                    requestId = requestId,
+                    approved = approved,
+                    grantedScope = if (approved) PermissionScope.ALLOW_ONCE else PermissionScope.DENY,
+                    decidedAtEpochMs = System.currentTimeMillis(),
+                ),
+            )
         }
     }
 
@@ -291,6 +373,16 @@ class ChatViewModel @Inject constructor(
         viewModelScope.launch {
             activeSession?.cancel("Stopped by user")
             sessionJob?.cancel()
+            val partial = streamingMessage.value
+            if (partial != null) {
+                streamingMessage.value = null
+                conversationRepository.addMessage(
+                    partial.copy(
+                        content = partial.content + "\n\n[Stopped by user — partial response preserved]",
+                        statusBadge = "Stopped",
+                    ),
+                )
+            }
             isGenerating.value = false
             activeTask.value = null
         }

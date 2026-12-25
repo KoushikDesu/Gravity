@@ -3,18 +3,24 @@ package com.kingtech1120.gravity.feature.settings
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kingtech1120.gravity.core.agent.AgentConnection
+import com.kingtech1120.gravity.core.agent.HermesGatewayRuntime
 import com.kingtech1120.gravity.core.database.ProviderRepository
 import com.kingtech1120.gravity.core.datastore.GravityPreferences
 import com.kingtech1120.gravity.core.datastore.GravityPreferencesDataSource
+import com.kingtech1120.gravity.core.model.AgentConfiguration
+import com.kingtech1120.gravity.core.model.AgentRuntimeStatus
 import com.kingtech1120.gravity.core.model.AppThemeMode
 import com.kingtech1120.gravity.core.model.AutonomyMode
 import com.kingtech1120.gravity.core.model.ProviderConfig
 import com.kingtech1120.gravity.core.model.ProviderHealth
+import com.kingtech1120.gravity.core.model.RuntimeProfile
 import com.kingtech1120.gravity.core.model.WorkspaceConfig
 import com.kingtech1120.gravity.core.security.AndroidKeystoreCredentialRepository
 import com.kingtech1120.gravity.core.security.CredentialRepository
 import com.kingtech1120.gravity.core.storage.WorkspaceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -26,6 +32,9 @@ data class SettingsUiState(
     val prefs: GravityPreferences = GravityPreferences(),
     val workspace: WorkspaceConfig = WorkspaceConfig(),
     val providers: List<ProviderConfig> = emptyList(),
+    val runtimeStatus: AgentRuntimeStatus = AgentRuntimeStatus.DISCONNECTED,
+    val hermesHealthMessage: String? = null,
+    val hermesHasStoredToken: Boolean = false,
 )
 
 @HiltViewModel
@@ -34,17 +43,34 @@ class SettingsViewModel @Inject constructor(
     private val workspaceRepository: WorkspaceRepository,
     private val providerRepository: ProviderRepository,
     private val credentialRepository: CredentialRepository,
+    private val agentConnection: AgentConnection,
 ) : ViewModel() {
+
+    private val hermesHealthMessage = MutableStateFlow<String?>(null)
+    private val hermesHasStoredToken = MutableStateFlow(false)
+
+    init {
+        viewModelScope.launch {
+            hermesHasStoredToken.value = credentialRepository.hasApiKey(HermesGatewayRuntime.HERMES_KEY_ID)
+        }
+    }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         preferencesDataSource.preferences,
         workspaceRepository.workspaceConfig,
         providerRepository.observeProviders(),
-    ) { prefs, workspace, providers ->
+        agentConnection.status,
+        hermesHealthMessage,
+        hermesHasStoredToken,
+    ) { values ->
+        @Suppress("UNCHECKED_CAST")
         SettingsUiState(
-            prefs = prefs,
-            workspace = workspace,
-            providers = providers,
+            prefs = values[0] as GravityPreferences,
+            workspace = values[1] as WorkspaceConfig,
+            providers = values[2] as List<ProviderConfig>,
+            runtimeStatus = values[3] as AgentRuntimeStatus,
+            hermesHealthMessage = values[4] as String?,
+            hermesHasStoredToken = values[5] as Boolean,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -64,6 +90,56 @@ class SettingsViewModel @Inject constructor(
     fun setLocalOnlyPreferred(enabled: Boolean) = viewModelScope.launch { preferencesDataSource.setLocalOnlyPreferred(enabled) }
     fun setVoiceName(name: String) = viewModelScope.launch { preferencesDataSource.setVoiceName(name) }
     fun setDeveloperVerboseLogs(enabled: Boolean) = viewModelScope.launch { preferencesDataSource.setDeveloperVerboseLogs(enabled) }
+
+    fun saveHermesGateway(url: String, profileName: String, token: String, trustedForPrivate: Boolean) {
+        viewModelScope.launch {
+            preferencesDataSource.setHermesConnection(url, profileName, trustedForPrivate)
+            if (token.isNotBlank()) {
+                credentialRepository.saveApiKey(HermesGatewayRuntime.HERMES_KEY_ID, token.trim())
+                hermesHasStoredToken.value = true
+            }
+            hermesHealthMessage.value = "Saved Hermes gateway configuration."
+        }
+    }
+
+    fun testHermesConnection(url: String, profileName: String, trustedForPrivate: Boolean) {
+        viewModelScope.launch {
+            hermesHealthMessage.value = "Checking Hermes gateway..."
+            val result = agentConnection.connect(
+                RuntimeProfile(
+                    id = "primary",
+                    name = profileName.ifBlank { "Primary Hermes Gateway" },
+                    serverUrl = url.trim().trimEnd('/'),
+                    isTrustedForPrivateProjects = trustedForPrivate,
+                ),
+            )
+            hermesHealthMessage.value = result.fold(
+                onSuccess = { "Connected to Hermes gateway successfully." },
+                onFailure = { err -> err.message ?: "Connection failed." },
+            )
+        }
+    }
+
+    fun disconnectHermes() {
+        viewModelScope.launch {
+            agentConnection.disconnect()
+            hermesHealthMessage.value = "Disconnected from Hermes gateway."
+        }
+    }
+
+    fun clearHermesToken() {
+        viewModelScope.launch {
+            credentialRepository.deleteApiKey(HermesGatewayRuntime.HERMES_KEY_ID)
+            hermesHasStoredToken.value = false
+            hermesHealthMessage.value = "Removed Hermes Bearer token from Keystore."
+        }
+    }
+
+    fun saveAgentConfiguration(config: AgentConfiguration) {
+        viewModelScope.launch {
+            preferencesDataSource.setAgentConfiguration(config)
+        }
+    }
 
     fun connectWorkspace(uri: Uri) = viewModelScope.launch { workspaceRepository.connectWorkspaceUri(uri) }
     fun disconnectWorkspace() = viewModelScope.launch { workspaceRepository.disconnectWorkspace() }

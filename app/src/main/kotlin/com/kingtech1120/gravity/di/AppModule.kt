@@ -1,18 +1,34 @@
 package com.kingtech1120.gravity.di
 
+import com.kingtech1120.gravity.core.agent.AgentConnection
 import com.kingtech1120.gravity.core.agent.AgentRuntime
-import com.kingtech1120.gravity.core.agent.UnconfiguredAgentRuntime
+import com.kingtech1120.gravity.core.agent.HermesGatewayRuntime
+import com.kingtech1120.gravity.core.agent.HermesToolRegistry
+import com.kingtech1120.gravity.core.agent.ToolExecutor
+import com.kingtech1120.gravity.core.agent.ToolRegistry
+import dagger.Binds
 import dagger.Module
-import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
-object AppModule {
+abstract class AppModule {
 
-    @Provides
+    @Binds
     @Singleton
-    fun provideAgentRuntime(): AgentRuntime = UnconfiguredAgentRuntime()
+    abstract fun bindAgentRuntime(impl: HermesGatewayRuntime): AgentRuntime
+
+    @Binds
+    @Singleton
+    abstract fun bindAgentConnection(impl: HermesGatewayRuntime): AgentConnection
+
+    @Binds
+    @Singleton
+    abstract fun bindToolRegistry(impl: HermesToolRegistry): ToolRegistry
+
+    @Binds
+    @Singleton
+    abstract fun bindToolExecutor(impl: HermesToolRegistry): ToolExecutor
 }
