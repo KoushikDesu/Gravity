@@ -100,11 +100,10 @@ class ConversationRepository @Inject constructor(
             } else {
                 existing.title
             }
-            conversationDao.upsert(
-                existing.copy(
-                    title = updatedTitle,
-                    updatedAtEpochMs = message.timestampEpochMs,
-                ),
+            conversationDao.rename(
+                id = existing.id,
+                title = updatedTitle,
+                updatedAt = message.timestampEpochMs,
             )
         }
     }

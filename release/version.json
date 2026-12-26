@@ -1,6 +1,6 @@
 {
-  "tag_name": "v1.0.4",
-  "body": "Gravity v1.0.4-debug: Adds free/paid OpenRouter fallback models, scrollable model role dropdowns in Model Intelligence, persists Default Model from Settings, and guarantees error messages are displayed in chat.",
+  "tag_name": "v1.0.5",
+  "body": "Gravity v1.0.5-debug: Fixes critical SQLite ForeignKey.CASCADE bug in ConversationRepository.addMessage that deleted chat messages upon sending, so user messages, AI replies, and errors now persist properly.",
   "html_url": "https://github.com/KoushikDesu/Gravity/blob/main/README.md",
   "assets": [
     {
