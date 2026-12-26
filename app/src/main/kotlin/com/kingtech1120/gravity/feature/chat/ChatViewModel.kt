@@ -256,7 +256,17 @@ class ChatViewModel @Inject constructor(
             val prefs = preferencesDataSource.preferences.first()
             val activeProjectId = uiState.value.conversations.firstOrNull { it.id == convId }?.projectId ?: "default"
             val policy = permissionRepository.observePolicy(activeProjectId).first()
-            val providers = providerRepository.observeProviders().first()
+            val providers = providerRepository.observeProviders().first().map { p ->
+                // Auto-heal legacy Google AI Studio rows that had OpenAI default URL
+                if (p.name.contains("Google", ignoreCase = true) && p.endpointUrl.contains("api.openai.com")) {
+                    p.copy(
+                        providerKind = com.kingtech1120.gravity.core.model.ProviderKind.GEMINI,
+                        endpointUrl = com.kingtech1120.gravity.core.model.ProviderKind.GEMINI.defaultBaseUrl,
+                    )
+                } else {
+                    p
+                }
+            }
 
             val estimatedInput = contextManager.estimateMessagesTokens(historyPairs) + contextManager.estimateTokens(text)
             val routeDecision = modelRouter.route(
@@ -388,6 +398,25 @@ class ChatViewModel @Inject constructor(
                 return@launch
             }
 
+            if (routeDecision == null && prefs.hermesServerUrl.isBlank()) {
+                val reply = "No active AI provider is configured yet. Open Settings -> AI providers & API keys, select a provider (e.g. Google Gemini, OpenRouter, Anthropic, or OpenAI), and save your API key to chat with Gravity."
+                conversationRepository.addMessage(
+                    Message(
+                        id = assistantMsgId,
+                        conversationId = convId,
+                        role = MessageRole.ASSISTANT,
+                        content = reply,
+                        timestampEpochMs = System.currentTimeMillis(),
+                        elapsedLabel = "0.0s",
+                        statusBadge = "Setup required",
+                    ),
+                )
+                isGenerating.value = false
+                activeTask.value = null
+                if (liveAutoConverse) speakMessage(reply)
+                return@launch
+            }
+
             val session = agentRuntime.startSession(
                 AgentRequest(
                     conversationId = convId,
@@ -402,7 +431,8 @@ class ChatViewModel @Inject constructor(
 
             sessionJob?.cancel()
             sessionJob = launch {
-                session.events.collect { event ->
+                try {
+                    session.events.collect { event ->
                     activityLog.value = (listOf(event) + activityLog.value).take(200)
                     when (event) {
                         is AgentEvent.Started -> {
@@ -490,21 +520,27 @@ class ChatViewModel @Inject constructor(
                     }
                 }
 
-                val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
-                streamingMessage.value = null
-                conversationRepository.addMessage(
-                    Message(
-                        id = assistantMsgId,
-                        conversationId = convId,
-                        role = MessageRole.ASSISTANT,
-                        content = buffer.toString().ifBlank { "No response received." },
-                        timestampEpochMs = System.currentTimeMillis(),
-                        elapsedLabel = String.format("%.1fs", elapsedSec),
-                        statusBadge = finalStatusBadge,
-                        thinkingSteps = steps.toList(),
-                    ),
-                )
-                isGenerating.value = false
+                    val finalContent = buffer.toString().ifBlank { "No response received." }
+                    val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
+                    streamingMessage.value = null
+                    conversationRepository.addMessage(
+                        Message(
+                            id = assistantMsgId,
+                            conversationId = convId,
+                            role = MessageRole.ASSISTANT,
+                            content = finalContent,
+                            timestampEpochMs = System.currentTimeMillis(),
+                            elapsedLabel = String.format("%.1fs", elapsedSec),
+                            statusBadge = finalStatusBadge,
+                            thinkingSteps = steps.toList(),
+                        ),
+                    )
+                    if (liveAutoConverse) speakMessage(finalContent)
+                } finally {
+                    streamingMessage.value = null
+                    isGenerating.value = false
+                    activeTask.value = null
+                }
             }
         }
     }

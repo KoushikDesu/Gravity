@@ -48,12 +48,22 @@ class SafWorkspaceRepository @Inject constructor(
                 val hasPermission = hasPersistedWritePermission(uri)
                 val rootDoc = if (hasPermission) DocumentFile.fromTreeUri(context, uri) else null
                 val accessible = hasPermission && rootDoc != null && rootDoc.exists() && rootDoc.canWrite()
-                WorkspaceConfig(
-                    treeUri = uriStr,
-                    displayName = rootDoc?.name ?: prefs.workspaceDisplayName,
-                    status = if (accessible) WorkspaceFolderStatus.CONNECTED else WorkspaceFolderStatus.PERMISSION_REVOKED,
-                    initializedSubfolders = if (accessible) REQUIRED_SUBFOLDERS else emptyList(),
-                )
+                if (accessible) {
+                    WorkspaceConfig(
+                        treeUri = uriStr,
+                        displayName = rootDoc?.name ?: prefs.workspaceDisplayName,
+                        status = WorkspaceFolderStatus.CONNECTED,
+                        initializedSubfolders = REQUIRED_SUBFOLDERS,
+                    )
+                } else {
+                    val localRoot = ensureLocalAiWorkspace()
+                    WorkspaceConfig(
+                        treeUri = Uri.fromFile(localRoot).toString(),
+                        displayName = "AI_Workspace",
+                        status = WorkspaceFolderStatus.CONNECTED,
+                        initializedSubfolders = REQUIRED_SUBFOLDERS,
+                    )
+                }
             }
         }
 
