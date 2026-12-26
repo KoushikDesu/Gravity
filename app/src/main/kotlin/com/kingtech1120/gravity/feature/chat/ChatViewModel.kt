@@ -89,6 +89,24 @@ class ChatViewModel @Inject constructor(
 
     private var activeSession: AgentSession? = null
     private var sessionJob: Job? = null
+    private var liveAutoConverse: Boolean = false
+    private var lastSubmittedVoiceTranscript: String = ""
+
+    init {
+        viewModelScope.launch {
+            voiceEngine.state.collect { vState ->
+                if (
+                    liveAutoConverse &&
+                    vState.status == VoiceSessionStatus.IDLE &&
+                    vState.finalTranscript.isNotBlank() &&
+                    vState.finalTranscript != lastSubmittedVoiceTranscript
+                ) {
+                    lastSubmittedVoiceTranscript = vState.finalTranscript
+                    sendMessage(vState.finalTranscript)
+                }
+            }
+        }
+    }
 
     private val conversationsFlow = searchQuery.flatMapLatest { q ->
         conversationRepository.observeConversations(q)
@@ -127,12 +145,20 @@ class ChatViewModel @Inject constructor(
         val events = values[9] as List<AgentEvent>
         val vState = values[10] as VoiceSessionState
 
-        val effectiveId = selectedId ?: conversations.firstOrNull()?.id
-        val title = conversations.firstOrNull { it.id == effectiveId }?.title ?: "Gravity Agent"
+        val effectiveId = selectedId
+        val title = conversations.firstOrNull { it.id == effectiveId }?.title ?: "New chat"
         val combinedMessages = if (liveStreaming != null && liveStreaming.conversationId == effectiveId) {
             persistedMessages + liveStreaming
         } else {
             persistedMessages
+        }
+
+        val statusLabel = when (status) {
+            AgentRuntimeStatus.CONNECTED -> "Hermes • Connected"
+            AgentRuntimeStatus.CONNECTING -> "Hermes • Connecting"
+            AgentRuntimeStatus.RECONNECTING -> "Hermes • Reconnecting"
+            AgentRuntimeStatus.DISCONNECTED -> "Hermes • Built-in Ready"
+            AgentRuntimeStatus.ERROR -> "Hermes • Check Provider"
         }
 
         ChatUiState(
@@ -147,7 +173,7 @@ class ChatViewModel @Inject constructor(
             activeTask = task,
             isGenerating = generating,
             runtimeStatus = status,
-            runtimeStatusLabel = "Hermes • ${status.displayName}",
+            runtimeStatusLabel = statusLabel,
             activityLog = events,
             voiceState = vState,
         )
@@ -157,14 +183,11 @@ class ChatViewModel @Inject constructor(
         initialValue = ChatUiState(),
     )
 
-    init {
-        viewModelScope.launch {
-            conversationRepository.observeConversations().collect { list ->
-                if (activeConversationId.value == null && list.isNotEmpty()) {
-                    activeConversationId.value = list.first().id
-                }
-            }
-        }
+    private fun generateAutoTitle(prompt: String): String {
+        val cleaned = prompt.replace(Regex("\\s+"), " ").trim()
+        if (cleaned.length <= 36) return cleaned.replaceFirstChar { it.uppercase() }
+        val cut = cleaned.take(36).substringBeforeLast(' ').ifBlank { cleaned.take(36) }
+        return "$cut…".replaceFirstChar { it.uppercase() }
     }
 
     fun updateSearchQuery(query: String) {
@@ -176,10 +199,7 @@ class ChatViewModel @Inject constructor(
     }
 
     fun createNewConversation() {
-        viewModelScope.launch {
-            val created = conversationRepository.createConversation("New conversation")
-            activeConversationId.value = created.id
-        }
+        activeConversationId.value = null
     }
 
     fun renameConversation(id: String, newTitle: String) {
@@ -209,7 +229,9 @@ class ChatViewModel @Inject constructor(
         if (text.isEmpty() || isGenerating.value) return
 
         viewModelScope.launch {
-            val convId = activeConversationId.value ?: conversationRepository.createConversation().id.also {
+            val convId = activeConversationId.value ?: conversationRepository.createConversation(
+                title = generateAutoTitle(text),
+            ).id.also {
                 activeConversationId.value = it
             }
             val now = System.currentTimeMillis()
@@ -336,6 +358,7 @@ class ChatViewModel @Inject constructor(
                         }
                     }
 
+                    val finalContent = buffer.toString().ifBlank { "No response received." }
                     val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
                     streamingMessage.value = null
                     conversationRepository.addMessage(
@@ -343,7 +366,7 @@ class ChatViewModel @Inject constructor(
                             id = assistantMsgId,
                             conversationId = convId,
                             role = MessageRole.ASSISTANT,
-                            content = buffer.toString().ifBlank { "No response received." },
+                            content = finalContent,
                             timestampEpochMs = System.currentTimeMillis(),
                             elapsedLabel = String.format("%.1fs", elapsedSec),
                             statusBadge = finalStatusBadge,
@@ -351,6 +374,9 @@ class ChatViewModel @Inject constructor(
                         ),
                     )
                     isGenerating.value = false
+                    if (liveAutoConverse) {
+                        speakMessage(finalContent)
+                    }
                 }
                 return@launch
             }
@@ -522,6 +548,12 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    fun startLiveVoiceListening() {
+        liveAutoConverse = true
+        lastSubmittedVoiceTranscript = ""
+        startVoiceListening()
+    }
+
     fun startVoiceListening() {
         viewModelScope.launch {
             val prefs = preferencesDataSource.preferences.first()
@@ -540,7 +572,10 @@ class ChatViewModel @Inject constructor(
     }
 
     fun stopVoiceListening() = voiceEngine.stopListening()
-    fun cancelVoiceSession() = voiceEngine.interruptAndCancel()
+    fun cancelVoiceSession() {
+        liveAutoConverse = false
+        voiceEngine.interruptAndCancel()
+    }
     fun toggleVoiceMute() = voiceEngine.toggleMute()
 
     fun speakMessage(text: String) {

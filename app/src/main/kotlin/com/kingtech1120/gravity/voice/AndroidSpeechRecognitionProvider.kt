@@ -74,64 +74,14 @@ class AndroidSpeechRecognitionProvider @Inject constructor(
         }
 
         mainHandler.post {
-            runCatching {
-                recognizer?.destroy()
-                val instance = if (useOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-                } else {
-                    SpeechRecognizer.createSpeechRecognizer(context)
-                }
-                recognizer = instance
-
-                instance.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {
-                        trySend(SpeechRecognitionEvent.Ready(sessionId, useOnDevice))
-                    }
-
-                    override fun onBeginningOfSpeech() = Unit
-
-                    override fun onRmsChanged(rmsdB: Float) {
-                        trySend(SpeechRecognitionEvent.RmsChanged(sessionId, rmsdB))
-                    }
-
-                    override fun onBufferReceived(buffer: ByteArray?) = Unit
-                    override fun onEndOfSpeech() = Unit
-
-                    override fun onError(error: Int) {
-                        trySend(SpeechRecognitionEvent.Error(sessionId, mapError(error)))
-                        close()
-                    }
-
-                    override fun onResults(results: Bundle?) {
-                        val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull()
-                            .orEmpty()
-                        trySend(SpeechRecognitionEvent.FinalResult(sessionId, text))
-                        close()
-                    }
-
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                            ?.firstOrNull()
-                            .orEmpty()
-                        if (text.isNotBlank()) {
-                            trySend(SpeechRecognitionEvent.PartialResult(sessionId, text))
-                        }
-                    }
-
-                    override fun onEvent(eventType: Int, params: Bundle?) = Unit
-                })
-
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, config.recognitionLanguageTag)
-                }
-                instance.startListening(intent)
-            }.onFailure { err ->
-                trySend(SpeechRecognitionEvent.Error(sessionId, err.message ?: "Failed to start SpeechRecognizer"))
-                close()
-            }
+            startRecognizerInternal(
+                useOnDevice = useOnDevice,
+                allowFallbackToSystem = useOnDevice && config.processingMode != SpeechProcessingMode.ON_DEVICE_ONLY,
+                sessionId = sessionId,
+                config = config,
+                trySend = { ev -> trySend(ev) },
+                closeChannel = { close() },
+            )
         }
 
         awaitClose {
@@ -156,14 +106,109 @@ class AndroidSpeechRecognitionProvider @Inject constructor(
         }
     }
 
+    private fun startRecognizerInternal(
+        useOnDevice: Boolean,
+        allowFallbackToSystem: Boolean,
+        sessionId: String,
+        config: VoiceSettingsConfig,
+        trySend: (SpeechRecognitionEvent) -> Unit,
+        closeChannel: () -> Unit,
+    ) {
+        runCatching {
+            recognizer?.destroy()
+            val instance = if (useOnDevice && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            } else {
+                SpeechRecognizer.createSpeechRecognizer(context)
+            }
+            recognizer = instance
+
+            instance.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {
+                    trySend(SpeechRecognitionEvent.Ready(sessionId, useOnDevice))
+                }
+
+                override fun onBeginningOfSpeech() = Unit
+
+                override fun onRmsChanged(rmsdB: Float) {
+                    trySend(SpeechRecognitionEvent.RmsChanged(sessionId, rmsdB))
+                }
+
+                override fun onBufferReceived(buffer: ByteArray?) = Unit
+                override fun onEndOfSpeech() = Unit
+
+                override fun onError(error: Int) {
+                    if (allowFallbackToSystem && (error == 11 || error == 12 || error == 13)) {
+                        startRecognizerInternal(
+                            useOnDevice = false,
+                            allowFallbackToSystem = false,
+                            sessionId = sessionId,
+                            config = config,
+                            trySend = trySend,
+                            closeChannel = closeChannel,
+                        )
+                        return
+                    }
+                    trySend(SpeechRecognitionEvent.Error(sessionId, mapError(error)))
+                    closeChannel()
+                }
+
+                override fun onResults(results: Bundle?) {
+                    val text = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        .orEmpty()
+                    trySend(SpeechRecognitionEvent.FinalResult(sessionId, text))
+                    closeChannel()
+                }
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    val text = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()
+                        .orEmpty()
+                    if (text.isNotBlank()) {
+                        trySend(SpeechRecognitionEvent.PartialResult(sessionId, text))
+                    }
+                }
+
+                override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            })
+
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                if (config.recognitionLanguageTag.isNotBlank()) {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, config.recognitionLanguageTag)
+                }
+            }
+            instance.startListening(intent)
+        }.onFailure { err ->
+            if (allowFallbackToSystem) {
+                startRecognizerInternal(
+                    useOnDevice = false,
+                    allowFallbackToSystem = false,
+                    sessionId = sessionId,
+                    config = config,
+                    trySend = trySend,
+                    closeChannel = closeChannel,
+                )
+            } else {
+                trySend(SpeechRecognitionEvent.Error(sessionId, err.message ?: "Failed to start SpeechRecognizer"))
+                closeChannel()
+            }
+        }
+    }
+
     private fun mapError(code: Int): String = when (code) {
         SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
         SpeechRecognizer.ERROR_CLIENT -> "Speech client error"
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
         SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network error during speech recognition"
-        SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized"
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer busy"
+        SpeechRecognizer.ERROR_NO_MATCH -> "No speech recognized — tap Speak and try again"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Speech recognizer busy — retrying shortly"
         SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech detected (timeout)"
+        11 -> "Speech service disconnected — check Google Speech Services"
+        12 -> "Selected language not supported on-device"
+        13 -> "Language pack unavailable offline"
         else -> "Speech recognition error ($code)"
     }
 }

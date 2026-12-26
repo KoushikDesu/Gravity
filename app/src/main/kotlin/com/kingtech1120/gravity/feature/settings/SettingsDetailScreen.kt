@@ -266,21 +266,33 @@ fun SettingsDetailScreen(
                     GravityCard {
                         Text("Direct provider keys (Android Keystore)", style = GravityTypography.labelLarge, color = colors.onSurface)
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Anthropic", "Google AI Studio", "OpenAI").forEach { name ->
-                                GravityButton(
-                                    text = name.split(" ").first(),
-                                    isPrimary = providerName == name,
-                                    onClick = { providerName = name },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
+                        var selectedKind by remember { mutableStateOf(com.kingtech1120.gravity.core.model.ProviderKind.OPENROUTER) }
+                        var selectedModel by remember { mutableStateOf(selectedKind.suggestedModels().first()) }
+                        com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                            label = "Hermes Provider",
+                            selectedText = selectedKind.displayName,
+                            options = com.kingtech1120.gravity.core.model.ProviderKind.entries.map { it.displayName },
+                            onOptionSelected = { idx, _ ->
+                                val kind = com.kingtech1120.gravity.core.model.ProviderKind.entries[idx]
+                                selectedKind = kind
+                                providerName = kind.displayName
+                                selectedModel = kind.suggestedModels().firstOrNull().orEmpty()
+                            },
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                            label = "Default Model (${selectedKind.displayName})",
+                            selectedText = selectedModel.ifBlank { "Auto (Best)" },
+                            options = listOf("Auto (Best)") + selectedKind.suggestedModels(),
+                            onOptionSelected = { _, opt ->
+                                selectedModel = if (opt == "Auto (Best)") "" else opt
+                            },
+                        )
                         Spacer(Modifier.height(10.dp))
                         GravityTextField(
                             value = rawKey,
                             onValueChange = { rawKey = it },
-                            placeholder = "Paste $providerName API key",
+                            placeholder = "Paste ${selectedKind.displayName} API key",
                             leadingIcon = Icons.Default.Key,
                         )
                         Spacer(Modifier.height(8.dp))
@@ -295,9 +307,18 @@ fun SettingsDetailScreen(
                         Spacer(Modifier.height(10.dp))
                         GravityButton(
                             text = "Encrypt & save key",
-                            enabled = rawKey.isNotBlank(),
+                            enabled = rawKey.isNotBlank() || selectedKind == com.kingtech1120.gravity.core.model.ProviderKind.OLLAMA,
                             onClick = {
-                                viewModel.saveProviderKey(providerName, rawKey, approvedPrivate)
+                                viewModel.addProviderAccount(
+                                    name = selectedKind.displayName,
+                                    kind = selectedKind,
+                                    endpointUrl = selectedKind.defaultBaseUrl,
+                                    keyLabel = "Primary Key",
+                                    rawKey = rawKey,
+                                    priority = 0,
+                                    approvedForPrivate = approvedPrivate,
+                                    monthlyLimitUsd = null,
+                                )
                                 rawKey = ""
                             },
                         )

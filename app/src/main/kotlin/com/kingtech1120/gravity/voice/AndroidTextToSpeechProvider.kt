@@ -53,8 +53,9 @@ class AndroidTextToSpeechProvider @Inject constructor(
             return
         }
         val engine = tts ?: return
-        engine.setSpeechRate(config.speechRate.coerceIn(0.5f, 2.0f))
-        engine.setPitch(config.pitch.coerceIn(0.5f, 2.0f))
+        val isUltronFx = config.selectedVoiceName.contains("Ultron", ignoreCase = true)
+        engine.setSpeechRate((if (isUltronFx) 0.94f else config.speechRate).coerceIn(0.5f, 2.0f))
+        engine.setPitch((if (isUltronFx) 0.72f else config.pitch).coerceIn(0.5f, 2.0f))
         val locale = Locale.forLanguageTag(config.recognitionLanguageTag)
         engine.language = locale
 

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +27,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -37,6 +40,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -131,6 +138,7 @@ fun GravityButton(
             enabled = enabled,
             modifier = modifier.heightIn(min = 44.dp),
             shape = GravityShapes.full,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = if (isDestructive) colors.error else colors.primary,
                 contentColor = if (isDestructive) Color.White else colors.onPrimary,
@@ -142,7 +150,13 @@ fun GravityButton(
                 Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text = text, style = GravityTypography.labelLarge)
+            Text(
+                text = text,
+                style = GravityTypography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
         }
     } else {
         OutlinedButton(
@@ -150,6 +164,7 @@ fun GravityButton(
             enabled = enabled,
             modifier = modifier.heightIn(min = 44.dp),
             shape = GravityShapes.full,
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
             border = BorderStroke(1.dp, if (isDestructive) colors.error else colors.border),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = colors.surfaceElevated,
@@ -160,7 +175,78 @@ fun GravityButton(
                 Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
             }
-            Text(text = text, style = GravityTypography.labelLarge)
+            Text(
+                text = text,
+                style = GravityTypography.labelLarge,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+fun GravityDropdownSelector(
+    label: String,
+    selectedText: String,
+    options: List<String>,
+    onOptionSelected: (Int, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = GravityTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+    Box(modifier = modifier.fillMaxWidth()) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = GravityShapes.md,
+            color = colors.surfaceElevated,
+            border = BorderStroke(1.dp, if (expanded) colors.electricBlue else colors.border),
+            onClick = { expanded = true },
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(label, style = GravityTypography.labelSmall, color = colors.textMuted)
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = selectedText,
+                        style = GravityTypography.bodyMedium,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+                Text("▼", style = GravityTypography.labelSmall, color = colors.electricBlue)
+            }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .background(colors.surfaceElevated)
+                .heightIn(max = 280.dp),
+        ) {
+            options.forEachIndexed { idx, opt ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = opt,
+                            style = GravityTypography.bodyMedium,
+                            color = if (opt == selectedText) colors.electricBlue else colors.onSurface,
+                        )
+                    },
+                    onClick = {
+                        expanded = false
+                        onOptionSelected(idx, opt)
+                    },
+                )
+            }
         }
     }
 }
@@ -476,9 +562,19 @@ fun GravityEmptyState(
             Icon(icon, contentDescription = null, tint = colors.electricBlue, modifier = Modifier.size(26.dp))
         }
         Spacer(Modifier.height(16.dp))
-        Text(text = title, style = GravityTypography.headlineSmall, color = colors.onSurface)
+        Text(
+            text = title,
+            style = GravityTypography.headlineSmall,
+            color = colors.onSurface,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
         Spacer(Modifier.height(6.dp))
-        Text(text = subtitle, style = GravityTypography.bodyMedium, color = colors.textSecondary)
+        Text(
+            text = subtitle,
+            style = GravityTypography.bodyMedium,
+            color = colors.textSecondary,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+        )
         if (actionLabel != null && onAction != null) {
             Spacer(Modifier.height(16.dp))
             GravityButton(text = actionLabel, onClick = onAction)

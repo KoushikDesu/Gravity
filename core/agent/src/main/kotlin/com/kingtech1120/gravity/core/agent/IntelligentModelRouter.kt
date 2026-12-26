@@ -146,6 +146,23 @@ object DefaultModelCatalog {
                 capabilities = ModelCapabilities(contextWindowTokens = 64_000),
             ),
         )
+        else -> provider.providerKind.suggestedModels().mapIndexed { idx, modelId ->
+            ModelDescriptor(
+                id = modelId,
+                providerId = provider.id,
+                providerKind = provider.providerKind,
+                displayName = modelId,
+                capabilities = ModelCapabilities(
+                    contextWindowTokens = 128_000,
+                    supportsTools = true,
+                    supportsReasoning = modelId.contains("r1", ignoreCase = true) || modelId.contains("reasoner", ignoreCase = true),
+                    isFastLowCost = idx > 0,
+                    codingScore = if (idx == 0) 90 else 84,
+                    reasoningScore = if (idx == 0) 90 else 82,
+                ),
+                priorityOrder = idx,
+            )
+        }
     }
 }
 

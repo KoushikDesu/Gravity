@@ -206,11 +206,14 @@ fun GravityNavHost() {
             GravityLiveScreen(
                 voiceState = chatState.voiceState,
                 isAgentProcessing = chatState.isGenerating,
-                onStartListening = chatViewModel::startVoiceListening,
+                onStartListening = chatViewModel::startLiveVoiceListening,
                 onStopListening = chatViewModel::stopVoiceListening,
                 onToggleMute = chatViewModel::toggleVoiceMute,
                 onInterruptAndStop = chatViewModel::cancelVoiceSession,
-                onBack = { navController.popBackStack() },
+                onBack = {
+                    chatViewModel.cancelVoiceSession()
+                    navController.popBackStack()
+                },
             )
         }
 

@@ -57,16 +57,33 @@ class GitHubUpdateManager @Inject constructor(
             }
             try {
                 val code = conn.responseCode
-                if (code !in 200..299) {
-                    return@withContext UpdateCheckResult.Error("GitHub returned HTTP $code")
+                if (code in 200..299) {
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }
+                    return@withContext parseLatestRelease(body, BuildConfig.VERSION_NAME)
                 }
-                val body = conn.inputStream.bufferedReader().use { it.readText() }
-                parseLatestRelease(body, BuildConfig.VERSION_NAME)
             } finally {
                 conn.disconnect()
             }
+
+            // Fallback to main-branch debug manifest when no formal GitHub Release is published yet
+            val fallbackConn = (URL(MAIN_VERSION_MANIFEST_URL).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12_000
+                readTimeout = 12_000
+                setRequestProperty("User-Agent", "Gravity-Android/${BuildConfig.VERSION_NAME}")
+            }
+            try {
+                val code = fallbackConn.responseCode
+                if (code !in 200..299) {
+                    return@withContext UpdateCheckResult.Error("GitHub returned HTTP $code")
+                }
+                val body = fallbackConn.inputStream.bufferedReader().use { it.readText() }
+                parseLatestRelease(body, BuildConfig.VERSION_NAME)
+            } finally {
+                fallbackConn.disconnect()
+            }
         }.getOrElse { err ->
-            UpdateCheckResult.Error(err.message ?: "Unable to reach GitHub releases")
+            UpdateCheckResult.Error(err.message ?: "Unable to reach GitHub")
         }
     }
 
@@ -197,6 +214,7 @@ class GitHubUpdateManager @Inject constructor(
     companion object {
         const val GITHUB_REPO_URL = "https://github.com/KoushikDesu/Gravity"
         const val LATEST_RELEASE_API = "https://api.github.com/repos/KoushikDesu/Gravity/releases/latest"
+        const val MAIN_VERSION_MANIFEST_URL = "https://raw.githubusercontent.com/KoushikDesu/Gravity/main/release/version.json"
         const val CHANNEL_ID = "gravity_updates"
         const val NOTIFICATION_ID = 1120
         const val EXTRA_UPDATE_ACTION = "gravity_update_action"

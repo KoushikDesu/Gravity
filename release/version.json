@@ -1,0 +1,11 @@
+{
+  "tag_name": "v1.0.1",
+  "body": "Gravity v1.0.1-debug: Tightly cropped Gravity icon, centered home UI, fixed chip/tab wrapping, auto-linked AI_Workspace, built-in Hermes status, scrollable Hermes provider & model dropdowns, New Chat default with auto-title, Ultron FX default voice & Gravity Live auto-reply, and OpenUltron-style local device MCP controls.",
+  "html_url": "https://github.com/KoushikDesu/Gravity/blob/main/README.md",
+  "assets": [
+    {
+      "name": "Gravity-debug.apk",
+      "browser_download_url": "https://github.com/KoushikDesu/Gravity/raw/main/release/Gravity-debug.apk"
+    }
+  ]
+}

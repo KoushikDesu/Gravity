@@ -21,13 +21,44 @@ enum class ProviderKind(
     val defaultBaseUrl: String,
     val isLocalCapable: Boolean = false,
 ) {
-    HERMES_GATEWAY("Hermes Gateway", "", isLocalCapable = true),
-    GEMINI("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
     OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1"),
-    OPENAI_COMPATIBLE("OpenAI Compatible", "https://api.openai.com/v1"),
+    GEMINI("Google Gemini", "https://generativelanguage.googleapis.com/v1beta/openai"),
     ANTHROPIC("Anthropic", "https://api.anthropic.com/v1"),
-    OLLAMA("Ollama", "http://localhost:11434/v1", isLocalCapable = true),
-    CUSTOM("Custom Endpoint", "", isLocalCapable = true),
+    OPENAI_COMPATIBLE("OpenAI", "https://api.openai.com/v1"),
+    NOUS_PORTAL("Nous Research", "https://inference-api.nousresearch.com/v1"),
+    DEEPSEEK("DeepSeek", "https://api.deepseek.com/v1"),
+    GROQ("Groq", "https://api.groq.com/openai/v1"),
+    TOGETHER("Together AI", "https://api.together.xyz/v1"),
+    FIREWORKS("Fireworks AI", "https://api.fireworks.ai/inference/v1"),
+    MISTRAL("Mistral AI", "https://api.mistral.ai/v1"),
+    XAI("xAI Grok", "https://api.x.ai/v1"),
+    OLLAMA("Ollama (Local)", "http://localhost:11434/v1", isLocalCapable = true),
+    HERMES_GATEWAY("Hermes Gateway", "", isLocalCapable = true),
+    CUSTOM("Custom Endpoint", "", isLocalCapable = true);
+
+    fun suggestedModels(): List<String> = when (this) {
+        OPENROUTER -> listOf(
+            "anthropic/claude-sonnet-4",
+            "google/gemini-2.5-pro",
+            "nousresearch/hermes-3-llama-3.1-405b",
+            "deepseek/deepseek-r1",
+            "openai/gpt-4o",
+            "meta-llama/llama-3.3-70b-instruct",
+        )
+        GEMINI -> listOf("gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash")
+        ANTHROPIC -> listOf("claude-sonnet-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest")
+        OPENAI_COMPATIBLE -> listOf("gpt-4.1", "gpt-4o", "o3-mini", "gpt-4o-mini")
+        NOUS_PORTAL -> listOf("Hermes-3-Llama-3.1-405B", "Hermes-3-Llama-3.1-70B", "DeepHermes-3-Llama-3-8B-Preview")
+        DEEPSEEK -> listOf("deepseek-chat", "deepseek-reasoner")
+        GROQ -> listOf("llama-3.3-70b-versatile", "deepseek-r1-distill-llama-70b", "mixtral-8x7b-32768")
+        TOGETHER -> listOf("Qwen/Qwen2.5-Coder-32B-Instruct", "meta-llama/Llama-3.3-70B-Instruct-Turbo")
+        FIREWORKS -> listOf("accounts/fireworks/models/deepseek-r1", "accounts/fireworks/models/qwen2p5-coder-32b-instruct")
+        MISTRAL -> listOf("codestral-latest", "mistral-large-latest", "mistral-small-latest")
+        XAI -> listOf("grok-3", "grok-3-mini")
+        OLLAMA -> listOf("qwen2.5-coder:14b", "llama3.2:latest", "deepseek-r1:14b")
+        HERMES_GATEWAY -> listOf("hermes-default", "anthropic/claude-sonnet-4", "google/gemini-2.5-pro")
+        CUSTOM -> listOf("default-model")
+    }
 }
 
 @Serializable

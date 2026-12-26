@@ -11,6 +11,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -203,7 +204,8 @@ fun DeviceControlScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp),
+                .horizontalScroll(androidx.compose.foundation.rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             listOf("Preview", "Device", "Automation").forEach { tab ->
@@ -214,7 +216,6 @@ fun DeviceControlScreen(
                         selectedTab = tab
                         if (tab == "Device") viewModel.loadDeviceInfo()
                     },
-                    modifier = Modifier.weight(1f),
                 )
             }
         }

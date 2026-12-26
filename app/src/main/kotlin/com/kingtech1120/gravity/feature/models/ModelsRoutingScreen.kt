@@ -3,6 +3,7 @@ package com.kingtech1120.gravity.feature.models
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -276,9 +277,11 @@ fun ModelsRoutingScreen(
     }
 
     if (showAddProviderDialog) {
-        var selectedKind by remember { mutableStateOf(ProviderKind.GEMINI) }
-        var name by remember { mutableStateOf("Google Gemini") }
-        var endpoint by remember { mutableStateOf(ProviderKind.GEMINI.defaultBaseUrl) }
+        var selectedKind by remember { mutableStateOf(ProviderKind.OPENROUTER) }
+        var name by remember { mutableStateOf(ProviderKind.OPENROUTER.displayName) }
+        var endpoint by remember { mutableStateOf(ProviderKind.OPENROUTER.defaultBaseUrl) }
+        var selectedDefaultModel by remember { mutableStateOf(ProviderKind.OPENROUTER.suggestedModels().first()) }
+        var selectedFallbackModel by remember { mutableStateOf(ProviderKind.OPENROUTER.suggestedModels().getOrElse(1) { "" }) }
         var keyLabel by remember { mutableStateOf("Primary Key") }
         var rawKey by remember { mutableStateOf("") }
         var priority by remember { mutableIntStateOf(0) }
@@ -289,20 +292,40 @@ fun ModelsRoutingScreen(
             containerColor = colors.surfaceElevated,
             title = { Text("Add provider account", style = GravityTypography.headlineSmall, color = colors.onSurface) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ProviderKind.entries.forEach { kind ->
-                            GravityButton(
-                                text = kind.displayName.split(" ").first(),
-                                isPrimary = selectedKind == kind,
-                                onClick = {
-                                    selectedKind = kind
-                                    name = kind.displayName
-                                    endpoint = kind.defaultBaseUrl
-                                },
-                            )
-                        }
-                    }
+                Column(
+                    modifier = Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                        label = "Hermes Provider",
+                        selectedText = selectedKind.displayName,
+                        options = ProviderKind.entries.map { it.displayName },
+                        onOptionSelected = { idx, _ ->
+                            val kind = ProviderKind.entries[idx]
+                            selectedKind = kind
+                            name = kind.displayName
+                            endpoint = kind.defaultBaseUrl
+                            val models = kind.suggestedModels()
+                            selectedDefaultModel = models.firstOrNull().orEmpty()
+                            selectedFallbackModel = models.getOrElse(1) { models.firstOrNull().orEmpty() }
+                        },
+                    )
+                    com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                        label = "Default Model",
+                        selectedText = selectedDefaultModel.ifBlank { "Auto (Best)" },
+                        options = listOf("Auto (Best)") + selectedKind.suggestedModels(),
+                        onOptionSelected = { _, opt ->
+                            selectedDefaultModel = if (opt == "Auto (Best)") "" else opt
+                        },
+                    )
+                    com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                        label = "Fallback Model",
+                        selectedText = selectedFallbackModel.ifBlank { "Auto Fallback" },
+                        options = listOf("Auto Fallback") + selectedKind.suggestedModels(),
+                        onOptionSelected = { _, opt ->
+                            selectedFallbackModel = if (opt == "Auto Fallback") "" else opt
+                        },
+                    )
                     GravityTextField(value = name, onValueChange = { name = it }, placeholder = "Account name")
                     GravityTextField(value = endpoint, onValueChange = { endpoint = it }, placeholder = "Base URL (https://...)")
                     GravityTextField(value = keyLabel, onValueChange = { keyLabel = it }, placeholder = "Key label (e.g. Work, Personal)")

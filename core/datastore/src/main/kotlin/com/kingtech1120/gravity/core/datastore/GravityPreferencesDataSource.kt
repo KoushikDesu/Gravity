@@ -39,7 +39,7 @@ data class GravityPreferences(
     val autoModelRouting: Boolean = true,
     val privateProviderLock: Boolean = true,
     val localOnlyPreferred: Boolean = false,
-    val voiceName: String = "Atlas",
+    val voiceName: String = "Ultron FX",
     val notificationsEnabled: Boolean = true,
     val developerVerboseLogs: Boolean = false,
     // Hermes Gateway & Agent Configuration (v0.2.0-alpha)
@@ -175,7 +175,7 @@ class GravityPreferencesDataSource @Inject constructor(
             autoModelRouting = prefs[Keys.AUTO_MODEL_ROUTING] ?: true,
             privateProviderLock = prefs[Keys.PRIVATE_PROVIDER_LOCK] ?: true,
             localOnlyPreferred = prefs[Keys.LOCAL_ONLY_PREFERRED] ?: false,
-            voiceName = prefs[Keys.VOICE_NAME] ?: "Atlas",
+            voiceName = prefs[Keys.VOICE_NAME] ?: "Ultron FX",
             notificationsEnabled = prefs[Keys.NOTIFICATIONS_ENABLED] ?: true,
             developerVerboseLogs = prefs[Keys.DEVELOPER_VERBOSE_LOGS] ?: false,
             hermesServerUrl = prefs[Keys.HERMES_SERVER_URL] ?: "",

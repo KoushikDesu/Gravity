@@ -36,10 +36,12 @@ class SafWorkspaceRepository @Inject constructor(
         preferencesDataSource.preferences.map { prefs ->
             val uriStr = prefs.workspaceTreeUri
             if (uriStr.isNullOrBlank()) {
+                val localRoot = ensureLocalAiWorkspace()
                 WorkspaceConfig(
-                    treeUri = null,
-                    displayName = prefs.workspaceDisplayName,
-                    status = WorkspaceFolderStatus.NOT_CONFIGURED,
+                    treeUri = Uri.fromFile(localRoot).toString(),
+                    displayName = "AI_Workspace",
+                    status = WorkspaceFolderStatus.CONNECTED,
+                    initializedSubfolders = REQUIRED_SUBFOLDERS,
                 )
             } else {
                 val uri = Uri.parse(uriStr)
@@ -111,6 +113,14 @@ class SafWorkspaceRepository @Inject constructor(
 
     override suspend fun disconnectWorkspace() {
         preferencesDataSource.setWorkspaceTreeUri(null, "AI_Workspace")
+    }
+
+    private fun ensureLocalAiWorkspace(): java.io.File {
+        val root = java.io.File(context.filesDir, "AI_Workspace").apply { mkdirs() }
+        REQUIRED_SUBFOLDERS.forEach { folderName ->
+            java.io.File(root, folderName).mkdirs()
+        }
+        return root
     }
 
     private fun hasPersistedWritePermission(uri: Uri): Boolean {

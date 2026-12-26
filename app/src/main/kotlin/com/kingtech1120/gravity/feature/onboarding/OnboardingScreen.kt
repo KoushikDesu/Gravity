@@ -3,6 +3,7 @@ package com.kingtech1120.gravity.feature.onboarding
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -201,16 +202,12 @@ fun OnboardingScreen(
                         style = GravityTypography.bodyMedium,
                         color = colors.textSecondary,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("Anthropic", "Google AI Studio", "OpenAI").forEach { provider ->
-                            GravityButton(
-                                text = provider.split(" ").first(),
-                                isPrimary = selectedProvider == provider,
-                                onClick = { selectedProvider = provider },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
+                    com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                        label = "Hermes AI Provider",
+                        selectedText = selectedProvider,
+                        options = com.kingtech1120.gravity.core.model.ProviderKind.entries.map { it.displayName },
+                        onOptionSelected = { _, opt -> selectedProvider = opt },
+                    )
                     GravityTextField(
                         value = apiKeyInput,
                         onValueChange = {
@@ -250,19 +247,23 @@ fun OnboardingScreen(
                     GravityBadge(text = "Optional Voice", color = colors.electricBlue)
                     Text("Voice & Gravity Live", style = GravityTypography.headlineLarge, color = colors.onSurface)
                     Text(
-                        "Choose your preferred voice profile for future Gravity Live sessions (audio engine arrives in Phase 4).",
+                        "Tap a voice profile to hear a sample and set your preferred Gravity Live voice.",
                         style = GravityTypography.bodyMedium,
                         color = colors.textSecondary,
                     )
                     GravityCard {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf("Atlas", "Nova", "Echo").forEach { voice ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            listOf("Ultron FX", "Atlas", "Nova", "Echo").forEach { voice ->
                                 GravityButton(
                                     text = voice,
                                     isPrimary = uiState.prefs.voiceName == voice,
                                     icon = Icons.Default.Mic,
                                     onClick = { viewModel.setVoiceName(voice) },
-                                    modifier = Modifier.weight(1f),
                                 )
                             }
                         }

@@ -1,6 +1,7 @@
 package com.kingtech1120.gravity.feature.agent
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -109,10 +110,15 @@ fun AgentIntelligenceScreen(
             }
 
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GravityButton(text = "Memory", isPrimary = false, onClick = onOpenMemory, modifier = Modifier.weight(1f))
-                    GravityButton(text = "Skills", isPrimary = false, onClick = onOpenSkills, modifier = Modifier.weight(1f))
-                    GravityButton(text = "Instructions", isPrimary = false, onClick = onOpenGlobalInstructions, modifier = Modifier.weight(1f))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    GravityButton(text = "Memory", isPrimary = false, onClick = onOpenMemory)
+                    GravityButton(text = "Skills", isPrimary = false, onClick = onOpenSkills)
+                    GravityButton(text = "Instructions", isPrimary = false, onClick = onOpenGlobalInstructions)
                 }
             }
 

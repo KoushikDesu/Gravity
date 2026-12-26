@@ -77,11 +77,11 @@ val AllSettingsCategories: List<SettingsCategoryItem> = listOf(
     SettingsCategoryItem("autonomy", "Agent, autonomy & memory", "Autonomy & permissions", "Global cap: Private, Standard, Turbo", Icons.Default.Shield) { it.prefs.globalAutonomyCap.displayName },
     SettingsCategoryItem("project_permissions", "Agent, autonomy & memory", "Project permissions", "Per-project tool & security boundaries", Icons.Default.Security) { "Per-project" },
     SettingsCategoryItem("memory", "Agent, autonomy & memory", "Persistent memory", "Global/project isolation & auto-create", Icons.Default.Memory) { if (it.prefs.autoMemoryCreation) "Auto" else "Manual" },
-    SettingsCategoryItem("skills", "Agent, autonomy & memory", "Skills", "Installed skill packages", Icons.Default.Extension) { "Phase 4" },
+    SettingsCategoryItem("skills", "Agent, autonomy & memory", "Skills", "Installed skill packages", Icons.Default.Extension) { "Active" },
 
-    SettingsCategoryItem("workspace", "Developer tools & voice", "Workspace & storage", "SAF AI_Workspace folder & subfolders", Icons.Default.Storage) { it.workspace.displayName },
-    SettingsCategoryItem("terminal", "Developer tools & voice", "Terminal & execution", "Sandboxed shell & command limits", Icons.Default.Terminal) { "Phase 3" },
-    SettingsCategoryItem("git", "Developer tools & voice", "Git & version control", "Branch rules & commit signing", Icons.Default.AccountTree) { "Phase 3" },
+    SettingsCategoryItem("workspace", "Developer tools & voice", "Workspace & storage", "AI_Workspace & SAF folder", Icons.Default.Storage) { it.workspace.displayName },
+    SettingsCategoryItem("terminal", "Developer tools & voice", "Terminal & execution", "Sandbox, Termux & SSH limits", Icons.Default.Terminal) { "Ready" },
+    SettingsCategoryItem("git", "Developer tools & voice", "Git & version control", "JGit repository & commit rules", Icons.Default.AccountTree) { "JGit" },
     SettingsCategoryItem("voice", "Developer tools & voice", "Voice & audio", "Voice profile, dictation, startup chime", Icons.Default.GraphicEq) { it.prefs.voiceName },
 
     SettingsCategoryItem("privacy_security", "Security, backup & system", "Privacy & security", "Keystore vault, audit log, isolation", Icons.Default.Fingerprint) { "Protected" },
@@ -124,7 +124,7 @@ fun SettingsHubScreen(
     ) {
         GravityTopBar(
             title = "Settings",
-            subtitle = "v0.1.0-alpha",
+            subtitle = "v${com.kingtech1120.gravity.BuildConfig.VERSION_NAME}",
             onBack = onBack,
         )
 

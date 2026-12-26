@@ -4,14 +4,12 @@
 
 ---
 
-## Latest Release Download (`v1.0.0`)
+## Latest Debug Build Download (`v1.0.1`)
 
-- **Download Latest APK (Installable Debug-Signed):** [Gravity-v1.0.0-debug.apk](https://github.com/KoushikDesu/Gravity/releases/latest/download/Gravity-v1.0.0-debug.apk) (22.6 MB | Android 8.0+ / API 26+)
-- **Local Release Folder:** [`release/Gravity-v1.0.0-debug.apk`](release/Gravity-v1.0.0-debug.apk)
-- **Unsigned R8 Release APK:** [`release/Gravity-v1.0.0-release-unsigned.apk`](release/Gravity-v1.0.0-release-unsigned.apk) (4.73 MB — requires release keystore signing)
-- **SHA-256 Checksums:** [`release/Gravity-v1.0.0-checksums.sha256`](release/Gravity-v1.0.0-checksums.sha256)
-  - `Gravity-v1.0.0-debug.apk`: `de6905085e8368fbda67472bf47aefcd7ab78a282b5f6cebe4420407271a5abc`
-  - `Gravity-v1.0.0-release-unsigned.apk`: `8b7037b7b8fecc9a1e76795802a2c8acab9589589314580e663b2c859a4d33ed`
+- **Direct APK Download (Installable Debug-Signed):** [Gravity-debug.apk](https://github.com/KoushikDesu/Gravity/raw/main/release/Gravity-debug.apk) (Android 8.0+ / API 26+)
+- **Local Release Folder:** [`release/Gravity-debug.apk`](release/Gravity-debug.apk)
+- **Update Manifest:** [`release/version.json`](release/version.json)
+- **SHA-256 Checksum:** [`release/Gravity-checksums.sha256`](release/Gravity-checksums.sha256)
 
 ---
 
