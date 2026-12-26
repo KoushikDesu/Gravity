@@ -229,13 +229,12 @@ class ChatViewModel @Inject constructor(
         if (text.isEmpty() || isGenerating.value) return
 
         viewModelScope.launch {
+            val isNewConv = activeConversationId.value == null
             val convId = activeConversationId.value ?: conversationRepository.createConversation(
                 title = generateAutoTitle(text),
-            ).id.also {
-                activeConversationId.value = it
-            }
+            ).id
             val now = System.currentTimeMillis()
-            val priorMessages = conversationRepository.observeMessages(convId).first()
+            val priorMessages = if (isNewConv) emptyList() else conversationRepository.observeMessages(convId).first()
             val historyPairs = priorMessages.takeLast(12).map {
                 val role = if (it.role == MessageRole.USER) "user" else "assistant"
                 role to it.content
@@ -250,6 +249,9 @@ class ChatViewModel @Inject constructor(
                     timestampEpochMs = now,
                 ),
             )
+            if (isNewConv) {
+                activeConversationId.value = convId
+            }
 
             val prefs = preferencesDataSource.preferences.first()
             val activeProjectId = uiState.value.conversations.firstOrNull { it.id == convId }?.projectId ?: "default"
@@ -310,72 +312,77 @@ class ChatViewModel @Inject constructor(
 
                 sessionJob?.cancel()
                 sessionJob = launch {
-                    multiProviderGateway.streamWithFallback(
-                        candidates = candidates,
-                        messages = assembled.messages,
-                    ).collect { evt ->
-                        when (evt) {
-                            is ProviderStreamEvent.TextDelta -> {
-                                buffer.append(evt.chunk)
-                                streamingMessage.value = Message(
-                                    id = assistantMsgId,
-                                    conversationId = convId,
-                                    role = MessageRole.ASSISTANT,
-                                    content = buffer.toString(),
-                                    timestampEpochMs = System.currentTimeMillis(),
-                                    elapsedLabel = String.format("%.1fs", (System.currentTimeMillis() - startedMs) / 1000.0),
-                                    statusBadge = routeDecision.model.displayName,
-                                    thinkingSteps = steps.toList(),
-                                )
-                            }
-                            is ProviderStreamEvent.FallbackTriggered -> {
-                                val fbEvent = AgentEvent.ModelFallback(
-                                    taskId = taskId,
-                                    fromModel = evt.fromModel,
-                                    toModel = evt.toModel,
-                                    reason = evt.reason,
-                                    timestampEpochMs = System.currentTimeMillis(),
-                                )
-                                activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
-                                steps.add(
-                                    ThinkingStep(
-                                        UUID.randomUUID().toString(),
-                                        "Fallback: ${evt.fromModel} -> ${evt.toModel} (${evt.reason})",
-                                        status = AgentTaskStatus.RUNNING,
-                                    ),
-                                )
-                            }
-                            is ProviderStreamEvent.Completed -> {
-                                finalStatusBadge = evt.modelId
-                                activeTask.value = null
-                            }
-                            is ProviderStreamEvent.Failed -> {
-                                if (buffer.isEmpty()) buffer.append(evt.error.message)
-                                finalStatusBadge = "Error"
-                                steps.add(ThinkingStep(UUID.randomUUID().toString(), evt.error.message, status = AgentTaskStatus.FAILED))
-                                activeTask.value = null
+                    try {
+                        multiProviderGateway.streamWithFallback(
+                            candidates = candidates,
+                            messages = assembled.messages,
+                        ).collect { evt ->
+                            when (evt) {
+                                is ProviderStreamEvent.TextDelta -> {
+                                    buffer.append(evt.chunk)
+                                    streamingMessage.value = Message(
+                                        id = assistantMsgId,
+                                        conversationId = convId,
+                                        role = MessageRole.ASSISTANT,
+                                        content = buffer.toString(),
+                                        timestampEpochMs = System.currentTimeMillis(),
+                                        elapsedLabel = String.format("%.1fs", (System.currentTimeMillis() - startedMs) / 1000.0),
+                                        statusBadge = routeDecision.model.displayName,
+                                        thinkingSteps = steps.toList(),
+                                    )
+                                }
+                                is ProviderStreamEvent.FallbackTriggered -> {
+                                    val fbEvent = AgentEvent.ModelFallback(
+                                        taskId = taskId,
+                                        fromModel = evt.fromModel,
+                                        toModel = evt.toModel,
+                                        reason = evt.reason,
+                                        timestampEpochMs = System.currentTimeMillis(),
+                                    )
+                                    activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
+                                    steps.add(
+                                        ThinkingStep(
+                                            UUID.randomUUID().toString(),
+                                            "Fallback: ${evt.fromModel} -> ${evt.toModel} (${evt.reason})",
+                                            status = AgentTaskStatus.RUNNING,
+                                        ),
+                                    )
+                                }
+                                is ProviderStreamEvent.Completed -> {
+                                    finalStatusBadge = evt.modelId
+                                    activeTask.value = null
+                                }
+                                is ProviderStreamEvent.Failed -> {
+                                    if (buffer.isEmpty()) buffer.append(evt.error.message)
+                                    finalStatusBadge = "Error"
+                                    steps.add(ThinkingStep(UUID.randomUUID().toString(), evt.error.message, status = AgentTaskStatus.FAILED))
+                                    activeTask.value = null
+                                }
                             }
                         }
-                    }
 
-                    val finalContent = buffer.toString().ifBlank { "No response received." }
-                    val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
-                    streamingMessage.value = null
-                    conversationRepository.addMessage(
-                        Message(
-                            id = assistantMsgId,
-                            conversationId = convId,
-                            role = MessageRole.ASSISTANT,
-                            content = finalContent,
-                            timestampEpochMs = System.currentTimeMillis(),
-                            elapsedLabel = String.format("%.1fs", elapsedSec),
-                            statusBadge = finalStatusBadge,
-                            thinkingSteps = steps.toList(),
-                        ),
-                    )
-                    isGenerating.value = false
-                    if (liveAutoConverse) {
-                        speakMessage(finalContent)
+                        val finalContent = buffer.toString().ifBlank { "No response received." }
+                        val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
+                        streamingMessage.value = null
+                        conversationRepository.addMessage(
+                            Message(
+                                id = assistantMsgId,
+                                conversationId = convId,
+                                role = MessageRole.ASSISTANT,
+                                content = finalContent,
+                                timestampEpochMs = System.currentTimeMillis(),
+                                elapsedLabel = String.format("%.1fs", elapsedSec),
+                                statusBadge = finalStatusBadge,
+                                thinkingSteps = steps.toList(),
+                            ),
+                        )
+                        if (liveAutoConverse) {
+                            speakMessage(finalContent)
+                        }
+                    } finally {
+                        streamingMessage.value = null
+                        isGenerating.value = false
+                        activeTask.value = null
                     }
                 }
                 return@launch

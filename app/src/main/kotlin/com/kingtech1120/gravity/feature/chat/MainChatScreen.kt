@@ -324,9 +324,11 @@ fun MainChatScreen(
                                 tint = colors.onPrimary,
                                 containerColor = colors.primary,
                                 onClick = {
-                                    val outgoing = composerText
-                                    composerText = ""
-                                    onSendMessage(outgoing)
+                                    if (!uiState.isGenerating) {
+                                        val outgoing = composerText
+                                        composerText = ""
+                                        onSendMessage(outgoing)
+                                    }
                                 },
                             )
                         }
