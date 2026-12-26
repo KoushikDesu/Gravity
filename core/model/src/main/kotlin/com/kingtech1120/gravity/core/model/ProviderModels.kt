@@ -38,12 +38,14 @@ enum class ProviderKind(
 
     fun suggestedModels(): List<String> = when (this) {
         OPENROUTER -> listOf(
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "deepseek/deepseek-r1:free",
+            "google/gemini-2.0-flash-exp:free",
+            "qwen/qwen-2.5-coder-32b-instruct:free",
             "anthropic/claude-sonnet-4",
             "google/gemini-2.5-pro",
             "nousresearch/hermes-3-llama-3.1-405b",
-            "deepseek/deepseek-r1",
             "openai/gpt-4o",
-            "meta-llama/llama-3.3-70b-instruct",
         )
         GEMINI -> listOf("gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash")
         ANTHROPIC -> listOf("claude-sonnet-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest")

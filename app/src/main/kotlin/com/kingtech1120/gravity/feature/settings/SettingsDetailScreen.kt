@@ -319,6 +319,11 @@ fun SettingsDetailScreen(
                                     approvedForPrivate = approvedPrivate,
                                     monthlyLimitUsd = null,
                                 )
+                                if (selectedModel.isNotBlank()) {
+                                    viewModel.saveModelSelectionPolicy(
+                                        uiState.prefs.toModelRoutingConfig().copy(defaultModelId = selectedModel),
+                                    )
+                                }
                                 rawKey = ""
                             },
                         )

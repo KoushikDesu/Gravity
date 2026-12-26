@@ -183,16 +183,56 @@ fun ModelsRoutingScreen(
                         var visionModel by remember(policy.visionModelId) { mutableStateOf(policy.visionModelId.orEmpty()) }
                         var manualOverride by remember(policy.manualOverrideModelId) { mutableStateOf(policy.manualOverrideModelId.orEmpty()) }
 
+                        val availableModels = remember(uiState.providers) {
+                            val fromProviders = uiState.providers.flatMap { it.providerKind.suggestedModels() }
+                            val fallbackAll = ProviderKind.entries.flatMap { it.suggestedModels() }
+                            (if (fromProviders.isNotEmpty()) fromProviders else fallbackAll).distinct()
+                        }
+
                         Column(
                             modifier = Modifier.padding(top = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            GravityTextField(value = manualOverride, onValueChange = { manualOverride = it }, placeholder = "Manual override model ID (optional)")
-                            GravityTextField(value = defaultModel, onValueChange = { defaultModel = it }, placeholder = "Default model ID")
-                            GravityTextField(value = fastModel, onValueChange = { fastModel = it }, placeholder = "Fast / low-cost model ID")
-                            GravityTextField(value = codingModel, onValueChange = { codingModel = it }, placeholder = "Coding model ID")
-                            GravityTextField(value = reasoningModel, onValueChange = { reasoningModel = it }, placeholder = "Reasoning model ID")
-                            GravityTextField(value = visionModel, onValueChange = { visionModel = it }, placeholder = "Vision model ID")
+                            com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                                label = "Manual Override Model",
+                                selectedText = manualOverride.ifBlank { "Auto (Smart Routing)" },
+                                options = listOf("Auto (Smart Routing)") + availableModels,
+                                onOptionSelected = { _, opt ->
+                                    manualOverride = if (opt == "Auto (Smart Routing)") "" else opt
+                                },
+                            )
+                            com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                                label = "Default Model",
+                                selectedText = defaultModel.ifBlank { "Auto (Best)" },
+                                options = listOf("Auto (Best)") + availableModels,
+                                onOptionSelected = { _, opt ->
+                                    defaultModel = if (opt == "Auto (Best)") "" else opt
+                                },
+                            )
+                            com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                                label = "Fast / Fallback Model",
+                                selectedText = fastModel.ifBlank { "Auto (Fastest)" },
+                                options = listOf("Auto (Fastest)") + availableModels,
+                                onOptionSelected = { _, opt ->
+                                    fastModel = if (opt == "Auto (Fastest)") "" else opt
+                                },
+                            )
+                            com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                                label = "Coding Model",
+                                selectedText = codingModel.ifBlank { "Auto (Best Coding)" },
+                                options = listOf("Auto (Best Coding)") + availableModels,
+                                onOptionSelected = { _, opt ->
+                                    codingModel = if (opt == "Auto (Best Coding)") "" else opt
+                                },
+                            )
+                            com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                                label = "Reasoning Model",
+                                selectedText = reasoningModel.ifBlank { "Auto (Best Reasoning)" },
+                                options = listOf("Auto (Best Reasoning)") + availableModels,
+                                onOptionSelected = { _, opt ->
+                                    reasoningModel = if (opt == "Auto (Best Reasoning)") "" else opt
+                                },
+                            )
                             GravityButton(
                                 text = "Save role preferences",
                                 onClick = {

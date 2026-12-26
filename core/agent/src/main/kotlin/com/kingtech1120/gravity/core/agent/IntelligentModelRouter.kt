@@ -105,6 +105,35 @@ object DefaultModelCatalog {
                     reasoningScore = 78,
                 ),
             ),
+            ModelDescriptor(
+                id = "meta-llama/llama-3.3-70b-instruct:free",
+                providerId = provider.id,
+                providerKind = ProviderKind.OPENROUTER,
+                displayName = "Llama 3.3 70B (Free)",
+                capabilities = ModelCapabilities(
+                    contextWindowTokens = 128_000,
+                    supportsTools = true,
+                    isFastLowCost = true,
+                    codingScore = 82,
+                    reasoningScore = 80,
+                ),
+                priorityOrder = 2,
+            ),
+            ModelDescriptor(
+                id = "deepseek/deepseek-r1:free",
+                providerId = provider.id,
+                providerKind = ProviderKind.OPENROUTER,
+                displayName = "DeepSeek R1 (Free)",
+                capabilities = ModelCapabilities(
+                    contextWindowTokens = 64_000,
+                    supportsTools = false,
+                    supportsReasoning = true,
+                    isFastLowCost = true,
+                    codingScore = 85,
+                    reasoningScore = 90,
+                ),
+                priorityOrder = 3,
+            ),
         )
         ProviderKind.OPENAI_COMPATIBLE -> listOf(
             ModelDescriptor(
