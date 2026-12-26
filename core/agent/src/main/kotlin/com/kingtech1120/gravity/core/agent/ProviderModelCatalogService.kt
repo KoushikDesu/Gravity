@@ -44,9 +44,15 @@ class ProviderModelCatalogService @Inject constructor(
                     val url = if (!key.isNullOrBlank()) "$root/models?key=$key" else "$root/models"
                     val body = httpGet(url, null)
                     val arr = json.parseToJsonElement(body).jsonObject["models"]?.jsonArray.orEmpty()
-                    arr.mapNotNull {
-                        it.jsonObject["name"]?.jsonPrimitive?.content?.removePrefix("models/")
-                    }.filter { it.contains("gemini", ignoreCase = true) }
+                    arr.mapNotNull { item ->
+                        val obj = item.jsonObject
+                        val id = obj["name"]?.jsonPrimitive?.content?.removePrefix("models/") ?: return@mapNotNull null
+                        val methods = obj["supportedGenerationMethods"]?.jsonArray
+                            ?.mapNotNull { it.jsonPrimitive.content }
+                            .orEmpty()
+                        val supportsChat = methods.isEmpty() || methods.any { it.equals("generateContent", ignoreCase = true) }
+                        if (supportsChat && id.contains("gemini", ignoreCase = true)) id else null
+                    }
                 }
                 ProviderKind.ANTHROPIC -> {
                     val body = httpGet(
@@ -70,7 +76,7 @@ class ProviderModelCatalogService @Inject constructor(
             }
         }.getOrDefault(emptyList())
 
-        (fallback + live).distinct()
+        if (live.isNotEmpty()) (live + fallback).distinct() else fallback
     }
 
     private fun httpGet(url: String, headers: Map<String, String>?): String {

@@ -13,9 +13,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -26,6 +28,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FormatQuote
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
@@ -61,8 +65,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.kingtech1120.gravity.core.designsystem.components.GravityBadge
@@ -103,7 +113,9 @@ fun MainChatScreen(
 ) {
     val colors = GravityTheme.colors
     val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
     var composerText by remember { mutableStateOf("") }
+    var quotedText by remember { mutableStateOf<String?>(null) }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -176,6 +188,7 @@ fun MainChatScreen(
         val coroutineScope = rememberCoroutineScope()
         var hasScrolledUpOnce by remember { mutableStateOf(false) }
         val canScrollDown by remember { derivedStateOf { listState.canScrollForward } }
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
         LaunchedEffect(listState.isScrollInProgress, canScrollDown) {
             if (listState.isScrollInProgress && canScrollDown) {
@@ -185,9 +198,11 @@ fun MainChatScreen(
             }
         }
 
-        LaunchedEffect(uiState.messages.size, uiState.liveStatusLabel) {
-            if (uiState.messages.isNotEmpty() && !hasScrolledUpOnce) {
-                listState.animateScrollToItem(uiState.messages.lastIndex)
+        LaunchedEffect(uiState.messages.size, uiState.liveStatusLabel, imeVisible) {
+            if (uiState.messages.isNotEmpty() && (!hasScrolledUpOnce || imeVisible)) {
+                val targetIndex = (listState.layoutInfo.totalItemsCount - 1)
+                    .coerceAtLeast(uiState.messages.lastIndex)
+                listState.animateScrollToItem(targetIndex)
             }
         }
 
@@ -211,6 +226,19 @@ fun MainChatScreen(
                         ChatMessageItem(
                             message = msg,
                             onRegenerate = { onSendMessage(msg.content) },
+                            onQuoteMessage = { fullContent ->
+                                val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                val snippet = if (clip.isNotBlank() && fullContent.contains(clip)) {
+                                    clip
+                                } else {
+                                    fullContent.lineSequence()
+                                        .map { it.trim() }
+                                        .firstOrNull { it.isNotBlank() }
+                                        ?.take(220)
+                                        ?: fullContent.take(220)
+                                }
+                                quotedText = snippet
+                            },
                         )
                     }
                     uiState.liveStatusLabel?.let { statusText ->
@@ -257,7 +285,10 @@ fun MainChatScreen(
                         border = BorderStroke(1.dp, colors.border),
                         onClick = {
                             coroutineScope.launch {
-                                if (uiState.messages.isNotEmpty()) {
+                                val total = listState.layoutInfo.totalItemsCount
+                                if (total > 0) {
+                                    listState.animateScrollToItem(total - 1)
+                                } else if (uiState.messages.isNotEmpty()) {
                                     listState.animateScrollToItem(uiState.messages.lastIndex)
                                 }
                                 hasScrolledUpOnce = false
@@ -324,6 +355,46 @@ fun MainChatScreen(
                 color = colors.error,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             )
+        }
+
+        quotedText?.let { quote ->
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                shape = GravityShapes.md,
+                color = colors.surfaceElevated,
+                border = BorderStroke(1.dp, colors.electricBlue.copy(alpha = 0.55f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.FormatQuote,
+                            contentDescription = "Quoted text",
+                            tint = colors.electricBlue,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = quote,
+                            style = GravityTypography.bodySmall,
+                            color = colors.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    IconButton(onClick = { quotedText = null }, modifier = Modifier.size(28.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = "Remove quote", tint = colors.textMuted, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
         }
 
         // Bottom Composer
@@ -461,8 +532,10 @@ fun MainChatScreen(
                                 containerColor = colors.primary,
                                 onClick = {
                                     if (!uiState.isGenerating) {
-                                        val outgoing = composerText
+                                        val quotePrefix = quotedText?.takeIf { it.isNotBlank() }?.let { "> \"${it.trim()}\"\n\n" }.orEmpty()
+                                        val outgoing = quotePrefix + composerText
                                         composerText = ""
+                                        quotedText = null
                                         onSendMessage(outgoing)
                                     }
                                 },
@@ -479,6 +552,7 @@ fun MainChatScreen(
 private fun ChatMessageItem(
     message: Message,
     onRegenerate: () -> Unit,
+    onQuoteMessage: (String) -> Unit,
 ) {
     val colors = GravityTheme.colors
     val clipboard = LocalClipboardManager.current
@@ -578,14 +652,12 @@ private fun ChatMessageItem(
             }
 
             GravityCard {
-                Text(
-                    text = message.content,
-                    style = GravityTypography.bodyMedium,
-                    color = colors.onSurface,
-                )
+                SelectionContainer {
+                    FormattedAssistantContent(text = message.content)
+                }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
                     modifier = Modifier.clickable { clipboard.setText(AnnotatedString(message.content)) },
                     verticalAlignment = Alignment.CenterVertically,
@@ -593,6 +665,14 @@ private fun ChatMessageItem(
                 ) {
                     Icon(Icons.Default.ContentCopy, null, tint = colors.textMuted, modifier = Modifier.size(14.dp))
                     Text("Copy", style = GravityTypography.bodySmall, color = colors.textSecondary)
+                }
+                Row(
+                    modifier = Modifier.clickable { onQuoteMessage(message.content) },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Default.FormatQuote, null, tint = colors.electricBlue, modifier = Modifier.size(14.dp))
+                    Text("Quote & Ask", style = GravityTypography.bodySmall, color = colors.electricBlue)
                 }
                 Row(
                     modifier = Modifier.clickable(onClick = onRegenerate),
@@ -656,5 +736,195 @@ private fun AgentTaskControlBar(
                 )
             }
         }
+    }
+}
+
+private sealed interface MarkdownSegment {
+    data class Prose(val text: String) : MarkdownSegment
+    data class CodeBlock(val language: String, val code: String) : MarkdownSegment
+}
+
+@Composable
+private fun FormattedAssistantContent(text: String) {
+    val colors = GravityTheme.colors
+    val clipboard = LocalClipboardManager.current
+    val segments = remember(text) { parseMarkdownSegments(text) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        segments.forEach { segment ->
+            when (segment) {
+                is MarkdownSegment.CodeBlock -> {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = GravityShapes.md,
+                        color = colors.absoluteBlack,
+                        border = BorderStroke(1.dp, colors.border),
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = segment.language.ifBlank { "code" },
+                                    style = GravityTypography.monoSmall,
+                                    color = colors.electricBlue,
+                                )
+                                Row(
+                                    modifier = Modifier.clickable {
+                                        clipboard.setText(AnnotatedString(segment.code))
+                                    },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.ContentCopy,
+                                        contentDescription = "Copy code",
+                                        tint = colors.textMuted,
+                                        modifier = Modifier.size(13.dp),
+                                    )
+                                    Text("Copy", style = GravityTypography.monoSmall, color = colors.textSecondary)
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = segment.code,
+                                style = GravityTypography.monoSmall,
+                                color = colors.onSurface,
+                            )
+                        }
+                    }
+                }
+                is MarkdownSegment.Prose -> {
+                    val annotated = remember(segment.text, colors) {
+                        formatProseMarkdown(
+                            raw = segment.text,
+                            accentColor = colors.electricBlue,
+                            codeBg = colors.surfaceSecondary,
+                            mutedColor = colors.textSecondary,
+                        )
+                    }
+                    Text(
+                        text = annotated,
+                        style = GravityTypography.bodyMedium,
+                        color = colors.onSurface,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun parseMarkdownSegments(input: String): List<MarkdownSegment> {
+    val lines = input.replace("\r\n", "\n").lines()
+    val segments = mutableListOf<MarkdownSegment>()
+    val proseBuffer = StringBuilder()
+    val codeBuffer = StringBuilder()
+    var inCode = false
+    var codeLang = ""
+
+    for (line in lines) {
+        val trimmed = line.trimStart()
+        if (trimmed.startsWith("```")) {
+            if (!inCode) {
+                if (proseBuffer.isNotBlank()) {
+                    segments += MarkdownSegment.Prose(proseBuffer.toString().trimEnd())
+                    proseBuffer.clear()
+                }
+                inCode = true
+                codeLang = trimmed.removePrefix("```").trim()
+            } else {
+                segments += MarkdownSegment.CodeBlock(codeLang, codeBuffer.toString().trimEnd())
+                codeBuffer.clear()
+                inCode = false
+                codeLang = ""
+            }
+        } else if (inCode) {
+            if (codeBuffer.isNotEmpty()) codeBuffer.append('\n')
+            codeBuffer.append(line)
+        } else {
+            if (proseBuffer.isNotEmpty()) proseBuffer.append('\n')
+            proseBuffer.append(line)
+        }
+    }
+    if (inCode && codeBuffer.isNotEmpty()) {
+        segments += MarkdownSegment.CodeBlock(codeLang, codeBuffer.toString().trimEnd())
+    }
+    if (proseBuffer.isNotBlank()) {
+        segments += MarkdownSegment.Prose(proseBuffer.toString().trimEnd())
+    }
+    return if (segments.isEmpty()) listOf(MarkdownSegment.Prose(input)) else segments
+}
+
+private fun formatProseMarkdown(
+    raw: String,
+    accentColor: androidx.compose.ui.graphics.Color,
+    codeBg: androidx.compose.ui.graphics.Color,
+    mutedColor: androidx.compose.ui.graphics.Color,
+): AnnotatedString = buildAnnotatedString {
+    val lines = raw.lines()
+    lines.forEachIndexed { idx, line ->
+        val trimmed = line.trimStart()
+        when {
+            trimmed.startsWith("### ") -> {
+                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = accentColor)) {
+                    appendInlineMarkdown(trimmed.removePrefix("### "), codeBg)
+                }
+            }
+            trimmed.startsWith("## ") -> {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor)) {
+                    appendInlineMarkdown(trimmed.removePrefix("## "), codeBg)
+                }
+            }
+            trimmed.startsWith("# ") -> {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = accentColor)) {
+                    appendInlineMarkdown(trimmed.removePrefix("# "), codeBg)
+                }
+            }
+            trimmed.startsWith("> ") -> {
+                withStyle(SpanStyle(color = mutedColor)) {
+                    append("▎ ")
+                    appendInlineMarkdown(trimmed.removePrefix("> "), codeBg)
+                }
+            }
+            trimmed.startsWith("- ") || trimmed.startsWith("* ") -> {
+                append("• ")
+                appendInlineMarkdown(trimmed.drop(2), codeBg)
+            }
+            else -> appendInlineMarkdown(line, codeBg)
+        }
+        if (idx < lines.lastIndex) append('\n')
+    }
+}
+
+private fun AnnotatedString.Builder.appendInlineMarkdown(
+    text: String,
+    codeBg: androidx.compose.ui.graphics.Color,
+) {
+    var i = 0
+    while (i < text.length) {
+        if (text.startsWith("**", i)) {
+            val end = text.indexOf("**", i + 2)
+            if (end != -1) {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(text.substring(i + 2, end))
+                }
+                i = end + 2
+                continue
+            }
+        }
+        if (text[i] == '`') {
+            val end = text.indexOf('`', i + 1)
+            if (end != -1) {
+                withStyle(SpanStyle(fontFamily = FontFamily.Monospace, background = codeBg)) {
+                    append(" ${text.substring(i + 1, end)} ")
+                }
+                i = end + 1
+                continue
+            }
+        }
+        append(text[i])
+        i++
     }
 }

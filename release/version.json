@@ -1,6 +1,6 @@
 {
-  "tag_name": "v1.0.8",
-  "body": "Gravity v1.0.8-debug: Real Hermes tool-calling loop (saves websites/files directly into AI_Workspace, runs terminal commands, opens apps & previews), live ChatGPT/Gemini-style processing pill, and scroll-to-bottom downward arrow.",
+  "tag_name": "v1.0.9",
+  "body": "Gravity v1.0.9-debug: Full Hermes provider catalog (30+ providers with API key links & live model discovery including fixed Gemini filtering), onboarding provider/model picker, scroll-to-end arrow, keyboard-aware chat scroll, formatted Markdown & code blocks with Quote & Ask.",
   "html_url": "https://github.com/KoushikDesu/Gravity/blob/main/README.md",
   "assets": [
     {

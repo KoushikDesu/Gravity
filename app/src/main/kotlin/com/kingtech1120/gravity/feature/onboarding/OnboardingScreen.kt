@@ -34,6 +34,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,7 +59,10 @@ fun OnboardingScreen(
     var step by remember { mutableIntStateOf(0) }
     val totalSteps = 7
 
-    var selectedProvider by remember { mutableStateOf("Anthropic") }
+    var selectedProvider by remember { mutableStateOf(com.kingtech1120.gravity.core.model.ProviderKind.OPENROUTER.displayName) }
+    var selectedDefaultModel by remember {
+        mutableStateOf(com.kingtech1120.gravity.core.model.ProviderKind.OPENROUTER.suggestedModels().firstOrNull().orEmpty())
+    }
     var apiKeyInput by remember { mutableStateOf("") }
     var keySavedFeedback by remember { mutableStateOf(false) }
 
@@ -195,6 +199,15 @@ fun OnboardingScreen(
                 }
 
                 3 -> {
+                    val uriHandler = LocalUriHandler.current
+                    val selectedKind = com.kingtech1120.gravity.core.model.ProviderKind.entries.firstOrNull {
+                        it.displayName == selectedProvider
+                    } ?: com.kingtech1120.gravity.core.model.ProviderKind.OPENROUTER
+                    val modelOptions = remember(uiState.catalogModels, selectedKind) {
+                        val merged = (uiState.catalogModels + selectedKind.suggestedModels()).distinct()
+                        listOf("Auto (Best)") + merged
+                    }
+
                     GravityBadge(text = "Optional Setup", color = colors.electricBlue)
                     Text("Connect an AI provider", style = GravityTypography.headlineLarge, color = colors.onSurface)
                     Text(
@@ -204,25 +217,66 @@ fun OnboardingScreen(
                     )
                     com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
                         label = "Hermes AI Provider",
-                        selectedText = selectedProvider,
+                        selectedText = selectedKind.displayName,
                         options = com.kingtech1120.gravity.core.model.ProviderKind.entries.map { it.displayName },
-                        onOptionSelected = { _, opt -> selectedProvider = opt },
+                        onOptionSelected = { idx, _ ->
+                            val nextKind = com.kingtech1120.gravity.core.model.ProviderKind.entries[idx]
+                            selectedProvider = nextKind.displayName
+                            selectedDefaultModel = nextKind.suggestedModels().firstOrNull().orEmpty()
+                            keySavedFeedback = false
+                            viewModel.loadModelsForProvider(nextKind, apiKeyInput)
+                        },
                     )
+                    if (selectedKind.apiKeyUrl.isNotBlank()) {
+                        TextButton(
+                            onClick = { runCatching { uriHandler.openUri(selectedKind.apiKeyUrl) } },
+                        ) {
+                            Text(
+                                text = "Get ${selectedKind.displayName} API key →",
+                                style = GravityTypography.labelLarge,
+                                color = colors.electricBlue,
+                            )
+                        }
+                    }
                     GravityTextField(
                         value = apiKeyInput,
                         onValueChange = {
                             apiKeyInput = it
                             keySavedFeedback = false
                         },
-                        placeholder = "Paste $selectedProvider API key (optional)",
+                        placeholder = "Paste ${selectedKind.displayName} API key (optional)",
                         leadingIcon = Icons.Default.Key,
                     )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GravityButton(
+                            text = if (uiState.isLoadingCatalog) "Loading models..." else "Fetch live models",
+                            isPrimary = false,
+                            enabled = !uiState.isLoadingCatalog,
+                            modifier = Modifier.weight(1f),
+                            onClick = { viewModel.loadModelsForProvider(selectedKind, apiKeyInput) },
+                        )
+                    }
+                    com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
+                        label = "Default Model (${selectedKind.displayName})",
+                        selectedText = selectedDefaultModel.ifBlank { "Auto (Best)" },
+                        options = modelOptions,
+                        onOptionSelected = { _, opt ->
+                            selectedDefaultModel = if (opt == "Auto (Best)") "" else opt
+                        },
+                    )
                     GravityButton(
-                        text = if (keySavedFeedback) "Saved to Keystore" else "Save key securely",
+                        text = if (keySavedFeedback) "Saved to Keystore" else "Save key & default model",
                         enabled = apiKeyInput.isNotBlank(),
                         isPrimary = false,
                         onClick = {
-                            viewModel.saveOptionalProviderKey(selectedProvider, apiKeyInput)
+                            viewModel.saveOptionalProviderKey(
+                                providerName = selectedKind.displayName,
+                                rawKey = apiKeyInput,
+                                defaultModelId = selectedDefaultModel,
+                            )
                             apiKeyInput = ""
                             keySavedFeedback = true
                         },

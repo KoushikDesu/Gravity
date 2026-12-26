@@ -6,13 +6,16 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kingtech1120.gravity.R
+import com.kingtech1120.gravity.core.agent.ProviderModelCatalogService
 import com.kingtech1120.gravity.core.agent.VoiceEngine
 import com.kingtech1120.gravity.core.database.ProviderRepository
 import com.kingtech1120.gravity.core.datastore.GravityPreferences
 import com.kingtech1120.gravity.core.datastore.GravityPreferencesDataSource
 import com.kingtech1120.gravity.core.model.AppThemeMode
+import com.kingtech1120.gravity.core.model.ModelConfig
 import com.kingtech1120.gravity.core.model.ProviderConfig
 import com.kingtech1120.gravity.core.model.ProviderHealth
+import com.kingtech1120.gravity.core.model.ProviderKind
 import com.kingtech1120.gravity.core.model.VoiceSettingsConfig
 import com.kingtech1120.gravity.core.model.WorkspaceConfig
 import com.kingtech1120.gravity.core.security.AndroidKeystoreCredentialRepository
@@ -30,6 +33,8 @@ import javax.inject.Inject
 data class OnboardingUiState(
     val prefs: GravityPreferences = GravityPreferences(),
     val workspace: WorkspaceConfig = WorkspaceConfig(),
+    val catalogModels: List<String> = emptyList(),
+    val isLoadingCatalog: Boolean = false,
 )
 
 @HiltViewModel
@@ -39,14 +44,25 @@ class OnboardingViewModel @Inject constructor(
     private val workspaceRepository: WorkspaceRepository,
     private val credentialRepository: CredentialRepository,
     private val providerRepository: ProviderRepository,
+    private val modelCatalogService: ProviderModelCatalogService,
     private val voiceEngine: VoiceEngine,
 ) : ViewModel() {
+
+    private val _catalogModels = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
+    private val _isLoadingCatalog = kotlinx.coroutines.flow.MutableStateFlow(false)
 
     val uiState: StateFlow<OnboardingUiState> = combine(
         preferencesDataSource.preferences,
         workspaceRepository.workspaceConfig,
-    ) { prefs, workspace ->
-        OnboardingUiState(prefs = prefs, workspace = workspace)
+        _catalogModels,
+        _isLoadingCatalog,
+    ) { prefs, workspace, catalog, loading ->
+        OnboardingUiState(
+            prefs = prefs,
+            workspace = workspace,
+            catalogModels = catalog,
+            isLoadingCatalog = loading,
+        )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
@@ -65,12 +81,28 @@ class OnboardingViewModel @Inject constructor(
         viewModelScope.launch { workspaceRepository.connectWorkspaceUri(uri) }
     }
 
-    fun saveOptionalProviderKey(providerName: String, rawKey: String) {
+    fun loadModelsForProvider(kind: ProviderKind, rawKey: String?) {
+        viewModelScope.launch {
+            _isLoadingCatalog.value = true
+            _catalogModels.value = modelCatalogService.fetchAvailableModels(
+                kind = kind,
+                endpointUrl = kind.defaultBaseUrl,
+                rawApiKey = rawKey,
+            )
+            _isLoadingCatalog.value = false
+        }
+    }
+
+    fun saveOptionalProviderKey(
+        providerName: String,
+        rawKey: String,
+        defaultModelId: String = "",
+    ) {
         if (rawKey.isBlank()) return
         viewModelScope.launch {
-            val kind = com.kingtech1120.gravity.core.model.ProviderKind.entries.firstOrNull {
+            val kind = ProviderKind.entries.firstOrNull {
                 it.displayName.equals(providerName, ignoreCase = true)
-            } ?: com.kingtech1120.gravity.core.model.ProviderKind.OPENROUTER
+            } ?: ProviderKind.OPENROUTER
             val id = kind.name.lowercase()
             credentialRepository.saveApiKey(id, rawKey)
             providerRepository.saveProvider(
@@ -84,6 +116,24 @@ class OnboardingViewModel @Inject constructor(
                     health = ProviderHealth.READY,
                 ),
             )
+            val chosenModel = defaultModelId.trim().ifBlank { kind.suggestedModels().firstOrNull().orEmpty() }
+            if (chosenModel.isNotBlank()) {
+                providerRepository.saveModel(
+                    ModelConfig(
+                        id = "${id}::$chosenModel",
+                        providerId = id,
+                        displayName = chosenModel,
+                        contextWindowLabel = "128k",
+                        supportsTools = true,
+                        supportsVision = chosenModel.contains("vision", ignoreCase = true) ||
+                            chosenModel.contains("gemini", ignoreCase = true) ||
+                            chosenModel.contains("4o", ignoreCase = true) ||
+                            chosenModel.contains("claude", ignoreCase = true),
+                        priorityOrder = 0,
+                        health = ProviderHealth.READY,
+                    ),
+                )
+            }
         }
     }
 

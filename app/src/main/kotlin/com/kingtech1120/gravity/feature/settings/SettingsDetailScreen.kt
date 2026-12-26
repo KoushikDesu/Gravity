@@ -31,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -58,6 +59,8 @@ fun SettingsDetailScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val catalogModels by viewModel.catalogModels.collectAsStateWithLifecycle()
+    val isLoadingCatalog by viewModel.isLoadingCatalog.collectAsStateWithLifecycle()
     val colors = GravityTheme.colors
     val category = remember(categoryId) {
         AllSettingsCategories.find { it.id == categoryId }
@@ -264,10 +267,14 @@ fun SettingsDetailScreen(
                     var approvedPrivate by remember { mutableStateOf(false) }
 
                     GravityCard {
+                        val uriHandler = LocalUriHandler.current
                         Text("Direct provider keys (Android Keystore)", style = GravityTypography.labelLarge, color = colors.onSurface)
                         Spacer(Modifier.height(8.dp))
                         var selectedKind by remember { mutableStateOf(com.kingtech1120.gravity.core.model.ProviderKind.OPENROUTER) }
                         var selectedModel by remember { mutableStateOf(selectedKind.suggestedModels().first()) }
+                        val catalogList = remember(catalogModels, selectedKind) {
+                            (catalogModels + selectedKind.suggestedModels()).distinct()
+                        }
                         com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
                             label = "Hermes Provider",
                             selectedText = selectedKind.displayName,
@@ -277,23 +284,48 @@ fun SettingsDetailScreen(
                                 selectedKind = kind
                                 providerName = kind.displayName
                                 selectedModel = kind.suggestedModels().firstOrNull().orEmpty()
+                                viewModel.loadCatalogForProvider(kind, kind.defaultBaseUrl, rawApiKey = rawKey)
+                            },
+                        )
+                        if (selectedKind.apiKeyUrl.isNotBlank()) {
+                            androidx.compose.material3.TextButton(
+                                onClick = { runCatching { uriHandler.openUri(selectedKind.apiKeyUrl) } },
+                            ) {
+                                Text(
+                                    text = "Get ${selectedKind.displayName} API key →",
+                                    style = GravityTypography.labelLarge,
+                                    color = colors.electricBlue,
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        GravityTextField(
+                            value = rawKey,
+                            onValueChange = { rawKey = it },
+                            placeholder = "Paste ${selectedKind.displayName} API key",
+                            leadingIcon = Icons.Default.Key,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        GravityButton(
+                            text = if (isLoadingCatalog) "Fetching live models..." else "Fetch live models from ${selectedKind.displayName}",
+                            isPrimary = false,
+                            enabled = !isLoadingCatalog,
+                            onClick = {
+                                viewModel.loadCatalogForProvider(
+                                    kind = selectedKind,
+                                    endpointUrl = selectedKind.defaultBaseUrl,
+                                    rawApiKey = rawKey,
+                                )
                             },
                         )
                         Spacer(Modifier.height(8.dp))
                         com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector(
                             label = "Default Model (${selectedKind.displayName})",
                             selectedText = selectedModel.ifBlank { "Auto (Best)" },
-                            options = listOf("Auto (Best)") + selectedKind.suggestedModels(),
+                            options = listOf("Auto (Best)") + catalogList,
                             onOptionSelected = { _, opt ->
                                 selectedModel = if (opt == "Auto (Best)") "" else opt
                             },
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        GravityTextField(
-                            value = rawKey,
-                            onValueChange = { rawKey = it },
-                            placeholder = "Paste ${selectedKind.displayName} API key",
-                            leadingIcon = Icons.Default.Key,
                         )
                         Spacer(Modifier.height(8.dp))
                         Row(
@@ -628,18 +660,24 @@ fun SettingsDetailScreen(
 
                 else -> {
                     GravityCard {
-                        GravityBadge(text = "Scheduled for upcoming phase", color = colors.warning)
+                        GravityBadge(text = "Active", color = colors.electricBlue)
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = category?.subtitle ?: "Configuration foundation ready.",
-                            style = GravityTypography.bodyMedium,
+                            text = category?.title ?: "System Configuration",
+                            style = GravityTypography.labelLarge,
                             color = colors.onSurface,
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "This settings category is wired into the navigation architecture and will activate when its corresponding runtime subsystem is implemented.",
-                            style = GravityTypography.bodySmall,
+                            text = category?.subtitle ?: "All core Gravity runtime settings are operational.",
+                            style = GravityTypography.bodyMedium,
                             color = colors.textSecondary,
+                        )
+                        Spacer(Modifier.height(10.dp))
+                        Text(
+                            text = "Connected Providers: ${uiState.providers.size}  •  Runtime: ${uiState.runtimeStatus.displayName}  •  Voice: ${uiState.prefs.voiceName}",
+                            style = GravityTypography.monoSmall,
+                            color = colors.electricBlue,
                         )
                     }
                 }
