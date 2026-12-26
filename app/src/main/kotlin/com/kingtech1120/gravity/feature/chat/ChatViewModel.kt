@@ -268,6 +268,26 @@ class ChatViewModel @Inject constructor(
                 }
             }
 
+            val savedModels = providerRepository.observeModels().first()
+            val customDescriptors = savedModels.map { m ->
+                val p = providers.firstOrNull { it.id == m.providerId }
+                com.kingtech1120.gravity.core.model.ModelDescriptor(
+                    id = m.displayName.ifBlank { m.id.substringAfter("::") },
+                    providerId = m.providerId,
+                    providerKind = p?.providerKind ?: com.kingtech1120.gravity.core.model.ProviderKind.OPENAI_COMPATIBLE,
+                    displayName = m.displayName,
+                    capabilities = com.kingtech1120.gravity.core.model.ModelCapabilities(
+                        supportsTools = m.supportsTools,
+                        supportsVision = m.supportsVision,
+                        isFastLowCost = m.priorityOrder > 0,
+                        codingScore = (95 - m.priorityOrder * 5).coerceAtLeast(60),
+                        reasoningScore = (95 - m.priorityOrder * 5).coerceAtLeast(60),
+                    ),
+                    priorityOrder = m.priorityOrder,
+                    health = m.health,
+                )
+            }
+
             val estimatedInput = contextManager.estimateMessagesTokens(historyPairs) + contextManager.estimateTokens(text)
             val routeDecision = modelRouter.route(
                 context = ModelExecutionContext(
@@ -277,6 +297,7 @@ class ChatViewModel @Inject constructor(
                 ),
                 routingConfig = prefs.toModelRoutingConfig(),
                 providers = providers,
+                customDescriptors = customDescriptors,
             )
 
             isGenerating.value = true

@@ -163,6 +163,7 @@ class ProviderRepository @Inject constructor(
     }
 
     suspend fun deleteProvider(id: String) {
+        dao.deleteModelsForProvider(id)
         dao.deleteProvider(id)
     }
 
@@ -171,6 +172,22 @@ class ProviderRepository @Inject constructor(
 
     suspend fun saveModel(model: ModelConfig) {
         dao.upsertModel(model.toEntity())
+    }
+
+    suspend fun deleteModel(id: String) {
+        dao.deleteModel(id)
+    }
+
+    suspend fun saveAllProviders(providers: List<ProviderConfig>) {
+        providers.forEachIndexed { idx, p ->
+            dao.upsertProvider(p.copy(priority = idx).toEntity())
+        }
+    }
+
+    suspend fun saveAllModelsForProvider(models: List<ModelConfig>) {
+        models.forEachIndexed { idx, m ->
+            dao.upsertModel(m.copy(priorityOrder = idx).toEntity())
+        }
     }
 }
 

@@ -19,13 +19,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -39,11 +47,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kingtech1120.gravity.core.designsystem.components.GravityBadge
 import com.kingtech1120.gravity.core.designsystem.components.GravityButton
 import com.kingtech1120.gravity.core.designsystem.components.GravityCard
+import com.kingtech1120.gravity.core.designsystem.components.GravityDropdownSelector
 import com.kingtech1120.gravity.core.designsystem.components.GravitySwitch
 import com.kingtech1120.gravity.core.designsystem.components.GravityTextField
 import com.kingtech1120.gravity.core.designsystem.components.GravityTopBar
 import com.kingtech1120.gravity.core.designsystem.theme.GravityTheme
 import com.kingtech1120.gravity.core.designsystem.theme.GravityTypography
+import com.kingtech1120.gravity.core.model.ProviderConfig
 import com.kingtech1120.gravity.core.model.ProviderHealth
 import com.kingtech1120.gravity.core.model.ProviderKind
 import com.kingtech1120.gravity.feature.settings.SettingsViewModel
@@ -56,9 +66,13 @@ fun ModelsRoutingScreen(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val savedModels by viewModel.savedModels.collectAsStateWithLifecycle()
+    val catalogModels by viewModel.catalogModels.collectAsStateWithLifecycle()
+    val isLoadingCatalog by viewModel.isLoadingCatalog.collectAsStateWithLifecycle()
     val colors = GravityTheme.colors
     var advancedExpanded by remember { mutableStateOf(false) }
     var showAddProviderDialog by remember { mutableStateOf(false) }
+    var addModelForProvider by remember { mutableStateOf<ProviderConfig?>(null) }
 
     val policy = uiState.prefs.toModelRoutingConfig()
 
@@ -283,7 +297,12 @@ fun ModelsRoutingScreen(
                     }
                 }
             } else {
-                items(uiState.providers, key = { it.id }) { provider ->
+                val orderedProviders = uiState.providers.sortedBy { it.priority }
+                items(orderedProviders.indices.toList(), key = { idx -> orderedProviders[idx].id }) { pIndex ->
+                    val provider = orderedProviders[pIndex]
+                    val providerModels = savedModels
+                        .filter { it.providerId == provider.id }
+                        .sortedBy { it.priorityOrder }
                     val healthColor = when (provider.health) {
                         ProviderHealth.ACTIVE, ProviderHealth.HEALTHY, ProviderHealth.READY -> colors.success
                         ProviderHealth.COOLDOWN -> colors.warning
@@ -297,23 +316,201 @@ fun ModelsRoutingScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("${provider.name} (${provider.providerKind.displayName})", style = GravityTypography.labelLarge, color = colors.onSurface)
+                                Text(
+                                    "#${pIndex + 1} ${provider.name}",
+                                    style = GravityTypography.labelLarge,
+                                    color = colors.onSurface,
+                                )
                                 Text("${provider.keyLabel} • ${provider.maskedKey}", style = GravityTypography.monoSmall, color = colors.textMuted)
-                                Text("Priority ${provider.priority} • ${provider.endpointUrl}", style = GravityTypography.bodySmall, color = colors.textSecondary)
                             }
-                            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                GravityBadge(text = provider.health.displayName, color = healthColor)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { viewModel.moveProvider(provider.id, -1) },
+                                    enabled = pIndex > 0,
+                                ) {
+                                    Icon(Icons.Default.ArrowUpward, contentDescription = "Move provider up", tint = if (pIndex > 0) colors.onSurface else colors.textMuted)
+                                }
+                                IconButton(
+                                    onClick = { viewModel.moveProvider(provider.id, 1) },
+                                    enabled = pIndex < orderedProviders.lastIndex,
+                                ) {
+                                    Icon(Icons.Default.ArrowDownward, contentDescription = "Move provider down", tint = if (pIndex < orderedProviders.lastIndex) colors.onSurface else colors.textMuted)
+                                }
                                 GravitySwitch(
                                     checked = provider.isEnabled,
                                     onCheckedChange = { viewModel.toggleProviderEnabled(provider) },
                                 )
                             }
                         }
+
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            GravityBadge(text = provider.health.displayName, color = healthColor)
+                            IconButton(onClick = { viewModel.deleteProvider(provider.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete provider", tint = colors.error)
+                            }
+                        }
+
+                        HorizontalDivider(color = colors.border, modifier = Modifier.padding(vertical = 8.dp))
+                        Text("Model fallback queue", style = GravityTypography.labelSmall, color = colors.textMuted)
+                        Spacer(Modifier.height(6.dp))
+
+                        if (providerModels.isEmpty()) {
+                            val fallbackDefault = provider.providerKind.suggestedModels().firstOrNull().orEmpty()
+                            if (fallbackDefault.isNotBlank()) {
+                                Text(
+                                    "#1 Default (Auto): $fallbackDefault",
+                                    style = GravityTypography.monoSmall,
+                                    color = colors.electricBlue,
+                                )
+                                Spacer(Modifier.height(6.dp))
+                            }
+                        } else {
+                            providerModels.forEachIndexed { mIndex, model ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 3.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (mIndex == 0) "#1 Default • ${model.displayName}" else "#${mIndex + 1} Fallback • ${model.displayName}",
+                                            style = GravityTypography.monoSmall,
+                                            color = if (mIndex == 0) colors.electricBlue else colors.onSurface,
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = { viewModel.moveModelInQueue(provider.id, model.id, -1) },
+                                            enabled = mIndex > 0,
+                                        ) {
+                                            Icon(Icons.Default.ArrowUpward, contentDescription = "Move model up", tint = if (mIndex > 0) colors.onSurface else colors.textMuted)
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.moveModelInQueue(provider.id, model.id, 1) },
+                                            enabled = mIndex < providerModels.lastIndex,
+                                        ) {
+                                            Icon(Icons.Default.ArrowDownward, contentDescription = "Move model down", tint = if (mIndex < providerModels.lastIndex) colors.onSurface else colors.textMuted)
+                                        }
+                                        IconButton(
+                                            onClick = { viewModel.removeModelFromQueue(model.id) },
+                                        ) {
+                                            Icon(Icons.Default.Close, contentDescription = "Remove model", tint = colors.error)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(6.dp))
+                        GravityButton(
+                            text = "Add model",
+                            icon = Icons.Default.Add,
+                            isPrimary = false,
+                            onClick = {
+                                viewModel.loadCatalogForProvider(
+                                    kind = provider.providerKind,
+                                    endpointUrl = provider.endpointUrl,
+                                    providerId = provider.id,
+                                )
+                                addModelForProvider = provider
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
+    }
+
+    addModelForProvider?.let { targetProvider ->
+        var modelSearch by remember { mutableStateOf("") }
+        val options = remember(catalogModels, targetProvider, modelSearch) {
+            val base = catalogModels.ifEmpty { targetProvider.providerKind.suggestedModels() }
+            if (modelSearch.isBlank()) base else base.filter { it.contains(modelSearch.trim(), ignoreCase = true) }
+        }
+        AlertDialog(
+            onDismissRequest = { addModelForProvider = null },
+            containerColor = colors.surfaceElevated,
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("Add model (${targetProvider.name})", style = GravityTypography.labelLarge, color = colors.onSurface)
+                    IconButton(
+                        onClick = {
+                            viewModel.loadCatalogForProvider(
+                                kind = targetProvider.providerKind,
+                                endpointUrl = targetProvider.endpointUrl,
+                                providerId = targetProvider.id,
+                            )
+                        },
+                    ) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh models", tint = colors.electricBlue)
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GravityTextField(
+                        value = modelSearch,
+                        onValueChange = { modelSearch = it },
+                        placeholder = "Search ${options.size} models or type custom ID...",
+                    )
+                    if (isLoadingCatalog) {
+                        Text("Fetching live models from ${targetProvider.name}...", style = GravityTypography.bodySmall, color = colors.electricBlue)
+                    }
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(280.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (modelSearch.isNotBlank() && options.none { it.equals(modelSearch.trim(), ignoreCase = true) }) {
+                            item(key = "custom_add") {
+                                TextButton(
+                                    onClick = {
+                                        viewModel.addModelToProviderQueue(targetProvider.id, modelSearch.trim())
+                                        addModelForProvider = null
+                                    },
+                                ) {
+                                    Text("+ Use custom: ${modelSearch.trim()}", color = colors.electricBlue)
+                                }
+                            }
+                        }
+                        items(options, key = { it }) { modelId ->
+                            Text(
+                                text = modelId,
+                                style = GravityTypography.monoSmall,
+                                color = colors.onSurface,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        viewModel.addModelToProviderQueue(targetProvider.id, modelId)
+                                        addModelForProvider = null
+                                    }
+                                    .padding(vertical = 8.dp, horizontal = 6.dp),
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { addModelForProvider = null }) {
+                    Text("Close", color = colors.textSecondary)
+                }
+            },
+        )
     }
 
     if (showAddProviderDialog) {
@@ -394,6 +591,7 @@ fun ModelsRoutingScreen(
                             priority = priority,
                             approvedForPrivate = approvedPrivate,
                             monthlyLimitUsd = null,
+                            defaultModelId = selectedDefaultModel,
                         )
                         showAddProviderDialog = false
                     },

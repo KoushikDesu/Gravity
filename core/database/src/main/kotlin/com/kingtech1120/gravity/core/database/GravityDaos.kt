@@ -83,7 +83,7 @@ interface PermissionPolicyDao {
 
 @Dao
 interface ProviderAndModelDao {
-    @Query("SELECT * FROM provider_configs ORDER BY name ASC")
+    @Query("SELECT * FROM provider_configs ORDER BY priority ASC, name ASC")
     fun observeProviders(): Flow<List<ProviderConfigEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -97,6 +97,12 @@ interface ProviderAndModelDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertModel(entity: ModelConfigEntity)
+
+    @Query("DELETE FROM model_configs WHERE id = :id")
+    suspend fun deleteModel(id: String)
+
+    @Query("DELETE FROM model_configs WHERE providerId = :providerId")
+    suspend fun deleteModelsForProvider(providerId: String)
 }
 
 @Dao

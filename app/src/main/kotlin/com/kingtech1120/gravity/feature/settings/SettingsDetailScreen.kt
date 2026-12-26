@@ -318,6 +318,7 @@ fun SettingsDetailScreen(
                                     priority = 0,
                                     approvedForPrivate = approvedPrivate,
                                     monthlyLimitUsd = null,
+                                    defaultModelId = selectedModel,
                                 )
                                 if (selectedModel.isNotBlank()) {
                                     viewModel.saveModelSelectionPolicy(

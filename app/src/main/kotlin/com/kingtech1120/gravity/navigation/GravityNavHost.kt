@@ -229,8 +229,12 @@ fun GravityNavHost() {
                 onBack = { navController.popBackStack() },
                 onOpenCategory = { id ->
                     when (id) {
-                        "skills_nav" -> navController.navigate(GravityDestinations.SKILLS)
+                        "skills", "skills_nav" -> navController.navigate(GravityDestinations.SKILLS)
                         "integrations" -> navController.navigate(GravityDestinations.INTEGRATIONS)
+                        "models", "model_routing", "model_hierarchy" -> navController.navigate(GravityDestinations.MODELS_ROUTING)
+                        "memory" -> navController.navigate(GravityDestinations.MEMORY)
+                        "project_permissions" -> navController.navigate(GravityDestinations.projectPermissions("default"))
+                        "terminal", "git" -> navController.navigate(GravityDestinations.WORKSPACE)
                         else -> navController.navigate(GravityDestinations.settingsDetail(id))
                     }
                 },

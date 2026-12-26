@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kingtech1120.gravity.core.agent.AgentConnection
 import com.kingtech1120.gravity.core.agent.HermesGatewayRuntime
+import com.kingtech1120.gravity.core.agent.ProviderModelCatalogService
 import com.kingtech1120.gravity.core.agent.VoiceEngine
 import com.kingtech1120.gravity.core.database.ProviderRepository
 import com.kingtech1120.gravity.core.datastore.GravityPreferences
@@ -13,6 +14,7 @@ import com.kingtech1120.gravity.core.model.AgentConfiguration
 import com.kingtech1120.gravity.core.model.AgentRuntimeStatus
 import com.kingtech1120.gravity.core.model.AppThemeMode
 import com.kingtech1120.gravity.core.model.AutonomyMode
+import com.kingtech1120.gravity.core.model.ModelConfig
 import com.kingtech1120.gravity.core.model.ModelRoutingConfig
 import com.kingtech1120.gravity.core.model.ProviderConfig
 import com.kingtech1120.gravity.core.model.ProviderHealth
@@ -62,10 +64,20 @@ class SettingsViewModel @Inject constructor(
     private val agentConnection: AgentConnection,
     private val voiceEngine: VoiceEngine,
     private val updateManager: GitHubUpdateManager,
+    private val modelCatalogService: ProviderModelCatalogService,
 ) : ViewModel() {
 
     private val _updateState = MutableStateFlow(UpdateUiState())
     val updateState: StateFlow<UpdateUiState> = _updateState.asStateFlow()
+
+    val savedModels: StateFlow<List<ModelConfig>> = providerRepository.observeModels()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _catalogModels = MutableStateFlow<List<String>>(emptyList())
+    val catalogModels: StateFlow<List<String>> = _catalogModels.asStateFlow()
+
+    private val _isLoadingCatalog = MutableStateFlow(false)
+    val isLoadingCatalog: StateFlow<Boolean> = _isLoadingCatalog.asStateFlow()
 
     private val hermesHealthMessage = MutableStateFlow<String?>(null)
     private val hermesHasStoredToken = MutableStateFlow(false)
@@ -193,6 +205,7 @@ class SettingsViewModel @Inject constructor(
         priority: Int,
         approvedForPrivate: Boolean,
         monthlyLimitUsd: Double?,
+        defaultModelId: String = "",
     ) {
         if (name.isBlank()) return
         if (kind != ProviderKind.OLLAMA && rawKey.isBlank()) return
@@ -204,6 +217,7 @@ class SettingsViewModel @Inject constructor(
             } else {
                 "Local (no key)"
             }
+            val effectivePriority = uiState.value.providers.size.coerceAtLeast(priority)
             providerRepository.saveProvider(
                 ProviderConfig(
                     id = id,
@@ -212,7 +226,7 @@ class SettingsViewModel @Inject constructor(
                     endpointUrl = endpointUrl.trim().ifBlank { kind.defaultBaseUrl },
                     keyLabel = keyLabel.trim().ifBlank { "Key" },
                     maskedKey = masked,
-                    priority = priority,
+                    priority = effectivePriority,
                     isEnabled = true,
                     health = ProviderHealth.READY,
                     isLocalOnly = kind.isLocalCapable && kind == ProviderKind.OLLAMA,
@@ -220,7 +234,91 @@ class SettingsViewModel @Inject constructor(
                     monthlyLimitUsd = monthlyLimitUsd,
                 ),
             )
+            val chosenModel = defaultModelId.trim().ifBlank { kind.suggestedModels().firstOrNull().orEmpty() }
+            if (chosenModel.isNotBlank()) {
+                providerRepository.saveModel(
+                    ModelConfig(
+                        id = "${id}::$chosenModel",
+                        providerId = id,
+                        displayName = chosenModel,
+                        contextWindowLabel = "128k",
+                        supportsTools = true,
+                        supportsVision = chosenModel.contains("vision", ignoreCase = true) || chosenModel.contains("gemini", ignoreCase = true) || chosenModel.contains("4o", ignoreCase = true) || chosenModel.contains("claude", ignoreCase = true),
+                        priorityOrder = 0,
+                        health = ProviderHealth.READY,
+                    ),
+                )
+            }
         }
+    }
+
+    fun loadCatalogForProvider(
+        kind: ProviderKind,
+        endpointUrl: String,
+        providerId: String? = null,
+        rawApiKey: String? = null,
+    ) {
+        viewModelScope.launch {
+            _isLoadingCatalog.value = true
+            _catalogModels.value = modelCatalogService.fetchAvailableModels(
+                kind = kind,
+                endpointUrl = endpointUrl,
+                providerId = providerId,
+                rawApiKey = rawApiKey,
+            )
+            _isLoadingCatalog.value = false
+        }
+    }
+
+    fun moveProvider(providerId: String, delta: Int) {
+        val current = uiState.value.providers.sortedBy { it.priority }.toMutableList()
+        val idx = current.indexOfFirst { it.id == providerId }
+        val target = idx + delta
+        if (idx < 0 || target !in current.indices) return
+        val item = current.removeAt(idx)
+        current.add(target, item)
+        viewModelScope.launch { providerRepository.saveAllProviders(current) }
+    }
+
+    fun addModelToProviderQueue(providerId: String, modelId: String) {
+        val cleanId = modelId.trim()
+        if (cleanId.isBlank()) return
+        viewModelScope.launch {
+            val existingForProvider = savedModels.value
+                .filter { it.providerId == providerId }
+                .sortedBy { it.priorityOrder }
+            if (existingForProvider.any { it.displayName == cleanId || it.id == "${providerId}::$cleanId" }) {
+                return@launch
+            }
+            val newModel = ModelConfig(
+                id = "${providerId}::$cleanId",
+                providerId = providerId,
+                displayName = cleanId,
+                contextWindowLabel = "128k",
+                supportsTools = !cleanId.contains("deepseek-r1", ignoreCase = true),
+                supportsVision = cleanId.contains("vision", ignoreCase = true) || cleanId.contains("gemini", ignoreCase = true) || cleanId.contains("4o", ignoreCase = true) || cleanId.contains("claude", ignoreCase = true),
+                priorityOrder = existingForProvider.size,
+                health = ProviderHealth.READY,
+            )
+            providerRepository.saveModel(newModel)
+        }
+    }
+
+    fun moveModelInQueue(providerId: String, modelRecordId: String, delta: Int) {
+        val list = savedModels.value
+            .filter { it.providerId == providerId }
+            .sortedBy { it.priorityOrder }
+            .toMutableList()
+        val idx = list.indexOfFirst { it.id == modelRecordId }
+        val target = idx + delta
+        if (idx < 0 || target !in list.indices) return
+        val item = list.removeAt(idx)
+        list.add(target, item)
+        viewModelScope.launch { providerRepository.saveAllModelsForProvider(list) }
+    }
+
+    fun removeModelFromQueue(modelRecordId: String) {
+        viewModelScope.launch { providerRepository.deleteModel(modelRecordId) }
     }
 
     fun toggleProviderEnabled(provider: ProviderConfig) {
