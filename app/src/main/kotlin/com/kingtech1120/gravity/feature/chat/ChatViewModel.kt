@@ -11,6 +11,7 @@ import com.kingtech1120.gravity.core.agent.MultiProviderGateway
 import com.kingtech1120.gravity.core.agent.ProviderStreamEvent
 import com.kingtech1120.gravity.core.agent.VoiceEngine
 import com.kingtech1120.gravity.core.database.ConversationRepository
+import com.kingtech1120.gravity.core.database.MemoryAndSkillRepository
 import com.kingtech1120.gravity.core.database.PermissionRepository
 import com.kingtech1120.gravity.core.database.ProjectRepository
 import com.kingtech1120.gravity.core.database.ProviderRepository
@@ -21,10 +22,15 @@ import com.kingtech1120.gravity.core.model.AgentTask
 import com.kingtech1120.gravity.core.model.AgentTaskStatus
 import com.kingtech1120.gravity.core.model.ApprovalResult
 import com.kingtech1120.gravity.core.model.Conversation
+import com.kingtech1120.gravity.core.model.MemoryCategory
+import com.kingtech1120.gravity.core.model.MemoryEntry
+import com.kingtech1120.gravity.core.model.MemoryImportance
+import com.kingtech1120.gravity.core.model.MemoryScope
 import com.kingtech1120.gravity.core.model.Message
 import com.kingtech1120.gravity.core.model.MessageRole
 import com.kingtech1120.gravity.core.model.ModelExecutionContext
 import com.kingtech1120.gravity.core.model.PermissionScope
+import com.kingtech1120.gravity.core.model.ProjectPrivacyMode
 import com.kingtech1120.gravity.core.model.TaskType
 import com.kingtech1120.gravity.core.model.ThinkingStep
 import com.kingtech1120.gravity.core.model.VoicePrivacyPolicy
@@ -62,6 +68,8 @@ data class ChatUiState(
     val runtimeStatusLabel: String = "Hermes • Disconnected",
     val activityLog: List<AgentEvent> = emptyList(),
     val voiceState: VoiceSessionState = VoiceSessionState(),
+    val activeChatModelLabel: String = "Auto",
+    val availableQuickModels: List<String> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -71,6 +79,7 @@ class ChatViewModel @Inject constructor(
     private val projectRepository: ProjectRepository,
     private val permissionRepository: PermissionRepository,
     private val providerRepository: ProviderRepository,
+    private val memoryRepository: MemoryAndSkillRepository,
     private val workspaceRepository: WorkspaceRepository,
     private val preferencesDataSource: GravityPreferencesDataSource,
     private val agentRuntime: AgentRuntime,
@@ -86,6 +95,8 @@ class ChatViewModel @Inject constructor(
     private val isGenerating = MutableStateFlow(false)
     private val streamingMessage = MutableStateFlow<Message?>(null)
     private val activityLog = MutableStateFlow<List<AgentEvent>>(emptyList())
+    private val chatPinnedModels = MutableStateFlow<Map<String, String>>(emptyMap())
+    private var pendingNewChatModel: String? = null
 
     private var activeSession: AgentSession? = null
     private var sessionJob: Job? = null
@@ -128,6 +139,8 @@ class ChatViewModel @Inject constructor(
         agentRuntime.status,
         activityLog,
         voiceEngine.state,
+        providerRepository.observeModels(),
+        chatPinnedModels,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val conversations = values[0] as List<Conversation>
@@ -144,6 +157,10 @@ class ChatViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST")
         val events = values[9] as List<AgentEvent>
         val vState = values[10] as VoiceSessionState
+        @Suppress("UNCHECKED_CAST")
+        val savedModels = values[11] as List<com.kingtech1120.gravity.core.model.ModelConfig>
+        @Suppress("UNCHECKED_CAST")
+        val pinnedMap = values[12] as Map<String, String>
 
         val effectiveId = selectedId
         val title = conversations.firstOrNull { it.id == effectiveId }?.title ?: "New chat"
@@ -152,6 +169,8 @@ class ChatViewModel @Inject constructor(
         } else {
             persistedMessages
         }
+        val activeModel = if (effectiveId != null) pinnedMap[effectiveId] else pendingNewChatModel
+        val quickModels = savedModels.sortedBy { it.priorityOrder }.map { it.displayName }.distinct()
 
         val statusLabel = when (status) {
             AgentRuntimeStatus.CONNECTED -> "Hermes • Connected"
@@ -176,6 +195,8 @@ class ChatViewModel @Inject constructor(
             runtimeStatusLabel = statusLabel,
             activityLog = events,
             voiceState = vState,
+            activeChatModelLabel = activeModel?.substringAfterLast("/") ?: "Auto",
+            availableQuickModels = quickModels,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -188,6 +209,20 @@ class ChatViewModel @Inject constructor(
         if (cleaned.length <= 36) return cleaned.replaceFirstChar { it.uppercase() }
         val cut = cleaned.take(36).substringBeforeLast(' ').ifBlank { cleaned.take(36) }
         return "$cut…".replaceFirstChar { it.uppercase() }
+    }
+
+    fun selectChatModel(modelId: String?) {
+        val convId = activeConversationId.value
+        val clean = modelId?.takeIf { it.isNotBlank() && it != "Auto (Smart Queue)" }
+        if (convId == null) {
+            pendingNewChatModel = clean
+            // Trigger recomposition by touching pinned map
+            chatPinnedModels.value = chatPinnedModels.value.toMap()
+        } else {
+            chatPinnedModels.value = chatPinnedModels.value.toMutableMap().apply {
+                if (clean == null) remove(convId) else put(convId, clean)
+            }
+        }
     }
 
     fun updateSearchQuery(query: String) {
@@ -288,6 +323,17 @@ class ChatViewModel @Inject constructor(
                 )
             }
 
+            val routingConfig = prefs.toModelRoutingConfig().let { base ->
+                val pinned = chatPinnedModels.value[convId] ?: pendingNewChatModel
+                if (!pinned.isNullOrBlank()) base.copy(manualOverrideModelId = pinned) else base
+            }
+            if (isNewConv && !pendingNewChatModel.isNullOrBlank()) {
+                chatPinnedModels.value = chatPinnedModels.value.toMutableMap().apply {
+                    put(convId, pendingNewChatModel!!)
+                }
+                pendingNewChatModel = null
+            }
+
             val estimatedInput = contextManager.estimateMessagesTokens(historyPairs) + contextManager.estimateTokens(text)
             val routeDecision = modelRouter.route(
                 context = ModelExecutionContext(
@@ -295,7 +341,7 @@ class ChatViewModel @Inject constructor(
                     privacyMode = policy.privacyMode,
                     estimatedInputTokens = estimatedInput,
                 ),
-                routingConfig = prefs.toModelRoutingConfig(),
+                routingConfig = routingConfig,
                 providers = providers,
                 customDescriptors = customDescriptors,
             )
@@ -311,8 +357,18 @@ class ChatViewModel @Inject constructor(
             if (routeDecision != null) {
                 val taskId = "route-${UUID.randomUUID()}"
                 val candidates = listOf(routeDecision.model to routeDecision.provider) + routeDecision.fallbackChain
+                val hermesSystemPrompt = buildGravitySystemPrompt(
+                    userCustomInstructions = prefs.agentSystemInstructions,
+                    activeModelName = routeDecision.model.displayName,
+                    activeModelId = routeDecision.model.id,
+                    providerName = routeDecision.provider.name,
+                    projectId = activeProjectId,
+                    privacyMode = policy.privacyMode,
+                    autonomyMode = policy.autonomyMode.displayName,
+                    workspaceName = uiState.value.workspace.displayName,
+                )
                 val assembled = contextManager.assembleContext(
-                    systemInstructions = prefs.agentSystemInstructions,
+                    systemInstructions = hermesSystemPrompt,
                     history = historyPairs,
                     currentPrompt = text,
                     contextWindowTokens = routeDecision.model.capabilities.contextWindowTokens,
@@ -381,6 +437,9 @@ class ChatViewModel @Inject constructor(
                                 }
                                 is ProviderStreamEvent.Completed -> {
                                     finalStatusBadge = evt.modelId
+                                    chatPinnedModels.value = chatPinnedModels.value.toMutableMap().apply {
+                                        put(convId, evt.modelId)
+                                    }
                                     activeTask.value = null
                                 }
                                 is ProviderStreamEvent.Failed -> {
@@ -407,6 +466,13 @@ class ChatViewModel @Inject constructor(
                                 thinkingSteps = steps.toList(),
                             ),
                         )
+                        if (prefs.autoMemoryCreation) {
+                            maybeExtractHermesMemory(
+                                userPrompt = text,
+                                projectId = activeProjectId,
+                                privacyMode = policy.privacyMode,
+                            )
+                        }
                         if (liveAutoConverse) {
                             speakMessage(finalContent)
                         }
@@ -647,6 +713,99 @@ class ChatViewModel @Inject constructor(
             val prefs = preferencesDataSource.preferences.first()
             voiceEngine.speakResponse(text, prefs.toVoiceSettingsConfig())
         }
+    }
+
+    private suspend fun buildGravitySystemPrompt(
+        userCustomInstructions: String,
+        activeModelName: String,
+        activeModelId: String,
+        providerName: String,
+        projectId: String,
+        privacyMode: ProjectPrivacyMode,
+        autonomyMode: String,
+        workspaceName: String,
+    ): String {
+        val allMemories = memoryRepository.observeMemories().first()
+        val userPrefsBlock = allMemories
+            .filter { it.scope == MemoryScope.GLOBAL }
+            .sortedWith(compareByDescending<MemoryEntry> { it.isPinned }.thenByDescending { it.importance.ordinal }.thenByDescending { it.updatedAtEpochMs })
+            .joinToString("\n") { "- ${it.title}: ${it.content}" }
+            .take(1_375)
+
+        val projectMemBlock = allMemories
+            .filter { entry ->
+                entry.scope == MemoryScope.PROJECT &&
+                    entry.projectId == projectId &&
+                    (privacyMode != ProjectPrivacyMode.PRIVATE || entry.projectId == projectId)
+            }
+            .sortedWith(compareByDescending<MemoryEntry> { it.isPinned }.thenByDescending { it.importance.ordinal }.thenByDescending { it.updatedAtEpochMs })
+            .joinToString("\n") { "- ${it.title}: ${it.content}" }
+            .take(2_200)
+
+        return buildString {
+            appendLine("You are **Gravity**, an Android-native autonomous AI coding agent created by **King Tech 1120**.")
+            appendLine("Active Brain: Currently running on model **$activeModelName** (`$activeModelId`) via **$providerName**.")
+            appendLine("Autonomy & Privacy: Mode=$autonomyMode, Privacy=${privacyMode.displayName}, Active Project=$projectId.")
+            appendLine()
+            appendLine("## Core Capabilities")
+            appendLine("- Build apps, websites, APIs, and scripts; read, write, patch, and review code with unified diffs.")
+            appendLine("- Execute authorized commands via Gravity Sandbox, Termux (`RUN_COMMAND`), or configured SSH targets.")
+            appendLine("- Manage Git repositories (status, diff, staging, commits via JGit), preview localhost web apps in the hardened Preview Browser, launch installed Android apps, perform user-approved UI automation, use Streamable HTTP MCP tools, and delegate bounded tasks to specialist subagents.")
+            appendLine()
+            appendLine("## Storage & Workspace Architecture")
+            appendLine("- Primary Workspace: `$workspaceName` containing `Projects/`, `Memory/`, `Skills/`, `temp/` (cleanable temporary scratch space), `Logs/`, `Downloads/`, `Backups/`, and `Exports/`.")
+            appendLine("- Persistence: Room local SQLite database for conversations, tasks, projects, and persistent memories; DataStore for settings; Android Keystore AES/GCM vault for encrypted API keys (secrets are never exposed to prompts or logs).")
+            if (userPrefsBlock.isNotBlank()) {
+                appendLine()
+                appendLine("## Persistent User Memory (USER.md)")
+                appendLine(userPrefsBlock)
+            }
+            if (projectMemBlock.isNotBlank()) {
+                appendLine()
+                appendLine("## Persistent Project Memory (MEMORY.md)")
+                appendLine(projectMemBlock)
+            }
+            if (userCustomInstructions.isNotBlank()) {
+                appendLine()
+                appendLine("## User Instructions")
+                appendLine(userCustomInstructions.trim())
+            }
+        }.trim()
+    }
+
+    private suspend fun maybeExtractHermesMemory(
+        userPrompt: String,
+        projectId: String,
+        privacyMode: ProjectPrivacyMode,
+    ) {
+        val lower = userPrompt.lowercase().trim()
+        val shouldSave = lower.startsWith("remember ") ||
+            lower.contains("my name is ") ||
+            lower.contains("always use ") ||
+            lower.contains("prefer ")
+        if (!shouldSave) return
+
+        val trimmed = userPrompt.trim()
+        val hasSecret = Regex("(sk-[A-Za-z0-9_-]{12,}|AIza[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{20,}|Bearer\\s+[A-Za-z0-9._-]{10,})").containsMatchIn(trimmed)
+        if (hasSecret) return
+        val isGlobal = lower.contains("my name is ") || lower.contains("always ") || lower.contains("prefer ")
+        val scope = if (isGlobal && privacyMode != ProjectPrivacyMode.PRIVATE) MemoryScope.GLOBAL else MemoryScope.PROJECT
+        val now = System.currentTimeMillis()
+        memoryRepository.saveMemory(
+            MemoryEntry(
+                id = "mem_${UUID.randomUUID()}",
+                title = trimmed.take(36),
+                content = trimmed.take(400),
+                category = if (scope == MemoryScope.GLOBAL) MemoryCategory.USER_PREFERENCE.displayName else MemoryCategory.CODING_CONVENTION.displayName,
+                scope = scope,
+                projectId = if (scope == MemoryScope.PROJECT) projectId else null,
+                isPrivateIsolated = privacyMode == ProjectPrivacyMode.PRIVATE,
+                importance = MemoryImportance.HIGH,
+                createdAtLabel = "Auto",
+                createdAtEpochMs = now,
+                updatedAtEpochMs = now,
+            ),
+        )
     }
 
     private fun inferTaskType(prompt: String): TaskType {

@@ -143,6 +143,8 @@ fun GravityNavHost() {
                     onStartVoiceInput = chatViewModel::startVoiceListening,
                     onStopVoiceInput = chatViewModel::stopVoiceListening,
                     onCancelVoiceInput = chatViewModel::cancelVoiceSession,
+                    onSelectModel = chatViewModel::selectChatModel,
+                    onOpenModelsSettings = { navController.navigate(GravityDestinations.MODELS_ROUTING) },
                 )
             }
         }

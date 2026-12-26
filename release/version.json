@@ -1,6 +1,6 @@
 {
-  "tag_name": "v1.0.6",
-  "body": "Gravity v1.0.6-debug: Per-provider Model Fallback Queue & Provider Priority Queue with live model discovery, up/down queue reordering, full Hermes model catalog, and direct Settings routing for Terminal/Git/Skills/Models.",
+  "tag_name": "v1.0.7",
+  "body": "Gravity v1.0.7-debug: Per-chat fallback model pinning, inline composer model selector pill beside voice button, Gravity identity/capabilities/storage system prompt, and Hermes-style persistent USER/MEMORY injection & auto-extraction.",
   "html_url": "https://github.com/KoushikDesu/Gravity/blob/main/README.md",
   "assets": [
     {

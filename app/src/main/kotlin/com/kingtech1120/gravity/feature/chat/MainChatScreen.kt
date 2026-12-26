@@ -92,6 +92,8 @@ fun MainChatScreen(
     onStartVoiceInput: () -> Unit = {},
     onStopVoiceInput: () -> Unit = {},
     onCancelVoiceInput: () -> Unit = {},
+    onSelectModel: (String?) -> Unit = {},
+    onOpenModelsSettings: () -> Unit = {},
 ) {
     val colors = GravityTheme.colors
     val context = LocalContext.current
@@ -297,6 +299,55 @@ fun MainChatScreen(
                                 contentDescription = "Voice typing",
                                 tint = if (voiceActive) colors.electricBlue else colors.textSecondary,
                             )
+                        }
+
+                        var modelMenuExpanded by remember { mutableStateOf(false) }
+                        Box {
+                            Surface(
+                                shape = CircleShape,
+                                color = colors.surfaceSecondary,
+                                border = BorderStroke(1.dp, colors.border),
+                                onClick = { modelMenuExpanded = true },
+                            ) {
+                                Text(
+                                    text = "▾ ${uiState.activeChatModelLabel}",
+                                    style = GravityTypography.labelSmall,
+                                    color = colors.onSurface,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                )
+                            }
+                            androidx.compose.material3.DropdownMenu(
+                                expanded = modelMenuExpanded,
+                                onDismissRequest = { modelMenuExpanded = false },
+                                modifier = Modifier.background(colors.surfaceElevated),
+                            ) {
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Auto (Smart Queue)", color = colors.electricBlue) },
+                                    onClick = {
+                                        modelMenuExpanded = false
+                                        onSelectModel(null)
+                                    },
+                                )
+                                uiState.availableQuickModels.forEach { modelName ->
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = { Text(modelName, color = colors.onSurface) },
+                                        onClick = {
+                                            modelMenuExpanded = false
+                                            onSelectModel(modelName)
+                                        },
+                                    )
+                                }
+                                androidx.compose.material3.HorizontalDivider(color = colors.border)
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text("Configure models in Settings →", color = colors.textSecondary) },
+                                    onClick = {
+                                        modelMenuExpanded = false
+                                        onOpenModelsSettings()
+                                    },
+                                )
+                            }
                         }
                     }
 
