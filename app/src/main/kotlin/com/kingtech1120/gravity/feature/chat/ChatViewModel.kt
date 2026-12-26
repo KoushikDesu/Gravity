@@ -5,11 +5,32 @@ import androidx.lifecycle.viewModelScope
 import com.kingtech1120.gravity.core.agent.AgentRequest
 import com.kingtech1120.gravity.core.agent.AgentRuntime
 import com.kingtech1120.gravity.core.agent.AgentSession
+import com.kingtech1120.gravity.core.agent.AgentToolCall
 import com.kingtech1120.gravity.core.agent.ContextManager
 import com.kingtech1120.gravity.core.agent.IntelligentModelRouter
 import com.kingtech1120.gravity.core.agent.MultiProviderGateway
 import com.kingtech1120.gravity.core.agent.ProviderStreamEvent
+import com.kingtech1120.gravity.core.agent.ToolTurnOutcome
 import com.kingtech1120.gravity.core.agent.VoiceEngine
+import com.kingtech1120.gravity.core.model.OperationRisk
+import com.kingtech1120.gravity.core.model.PermissionDecision
+import com.kingtech1120.gravity.core.model.PermissionPolicy
+import com.kingtech1120.gravity.core.model.PermissionType
+import com.kingtech1120.gravity.core.model.TerminalCommandRequest
+import com.kingtech1120.gravity.core.model.TerminalTarget
+import com.kingtech1120.gravity.core.security.PermissionEvaluator
+import com.kingtech1120.gravity.core.storage.ProjectWorkspaceEngine
+import com.kingtech1120.gravity.core.storage.TerminalEngine
+import com.kingtech1120.gravity.device.AndroidApplicationLauncher
+import com.kingtech1120.gravity.device.GravityPreviewManager
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import com.kingtech1120.gravity.core.database.ConversationRepository
 import com.kingtech1120.gravity.core.database.MemoryAndSkillRepository
 import com.kingtech1120.gravity.core.database.PermissionRepository
@@ -70,6 +91,7 @@ data class ChatUiState(
     val voiceState: VoiceSessionState = VoiceSessionState(),
     val activeChatModelLabel: String = "Auto",
     val availableQuickModels: List<String> = emptyList(),
+    val liveStatusLabel: String? = null,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -87,6 +109,11 @@ class ChatViewModel @Inject constructor(
     private val contextManager: ContextManager,
     private val multiProviderGateway: MultiProviderGateway,
     private val voiceEngine: VoiceEngine,
+    private val workspaceEngine: ProjectWorkspaceEngine,
+    private val terminalEngine: TerminalEngine,
+    private val permissionEvaluator: PermissionEvaluator,
+    private val appLauncher: AndroidApplicationLauncher,
+    private val previewManager: GravityPreviewManager,
 ) : ViewModel() {
 
     private val searchQuery = MutableStateFlow("")
@@ -96,7 +123,9 @@ class ChatViewModel @Inject constructor(
     private val streamingMessage = MutableStateFlow<Message?>(null)
     private val activityLog = MutableStateFlow<List<AgentEvent>>(emptyList())
     private val chatPinnedModels = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val liveStatusLabel = MutableStateFlow<String?>(null)
     private var pendingNewChatModel: String? = null
+    private val toolJson = Json { ignoreUnknownKeys = true }
 
     private var activeSession: AgentSession? = null
     private var sessionJob: Job? = null
@@ -141,6 +170,7 @@ class ChatViewModel @Inject constructor(
         voiceEngine.state,
         providerRepository.observeModels(),
         chatPinnedModels,
+        liveStatusLabel,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val conversations = values[0] as List<Conversation>
@@ -161,6 +191,7 @@ class ChatViewModel @Inject constructor(
         val savedModels = values[11] as List<com.kingtech1120.gravity.core.model.ModelConfig>
         @Suppress("UNCHECKED_CAST")
         val pinnedMap = values[12] as Map<String, String>
+        val liveStatus = values[13] as String?
 
         val effectiveId = selectedId
         val title = conversations.firstOrNull { it.id == effectiveId }?.title ?: "New chat"
@@ -197,6 +228,7 @@ class ChatViewModel @Inject constructor(
             voiceState = vState,
             activeChatModelLabel = activeModel?.substringAfterLast("/") ?: "Auto",
             availableQuickModels = quickModels,
+            liveStatusLabel = liveStatus,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -400,53 +432,100 @@ class ChatViewModel @Inject constructor(
                 sessionJob?.cancel()
                 sessionJob = launch {
                     try {
-                        multiProviderGateway.streamWithFallback(
-                            candidates = candidates,
-                            messages = assembled.messages,
-                        ).collect { evt ->
-                            when (evt) {
-                                is ProviderStreamEvent.TextDelta -> {
-                                    buffer.append(evt.chunk)
-                                    streamingMessage.value = Message(
-                                        id = assistantMsgId,
-                                        conversationId = convId,
-                                        role = MessageRole.ASSISTANT,
-                                        content = buffer.toString(),
-                                        timestampEpochMs = System.currentTimeMillis(),
-                                        elapsedLabel = String.format("%.1fs", (System.currentTimeMillis() - startedMs) / 1000.0),
-                                        statusBadge = routeDecision.model.displayName,
-                                        thinkingSteps = steps.toList(),
-                                    )
-                                }
-                                is ProviderStreamEvent.FallbackTriggered -> {
-                                    val fbEvent = AgentEvent.ModelFallback(
-                                        taskId = taskId,
-                                        fromModel = evt.fromModel,
-                                        toModel = evt.toModel,
-                                        reason = evt.reason,
-                                        timestampEpochMs = System.currentTimeMillis(),
-                                    )
-                                    activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
-                                    steps.add(
-                                        ThinkingStep(
-                                            UUID.randomUUID().toString(),
-                                            "Fallback: ${evt.fromModel} -> ${evt.toModel} (${evt.reason})",
-                                            status = AgentTaskStatus.RUNNING,
-                                        ),
-                                    )
-                                }
-                                is ProviderStreamEvent.Completed -> {
-                                    finalStatusBadge = evt.modelId
-                                    chatPinnedModels.value = chatPinnedModels.value.toMutableMap().apply {
-                                        put(convId, evt.modelId)
+                        val toolSchemas = buildGravityToolSchemas()
+                        val loopMessages = assembled.messages.map { (role, msgContent) ->
+                            buildJsonObject {
+                                put("role", role)
+                                put("content", msgContent)
+                            }
+                        }.toMutableList()
+
+                        val maxIters = prefs.agentMaxIterations.coerceIn(1, 8)
+                        liveStatusLabel.value = "Thinking with ${routeDecision.model.displayName}..."
+
+                        for (iter in 1..maxIters) {
+                            when (val outcome = multiProviderGateway.chatTurnWithTools(
+                                candidates = candidates,
+                                messages = loopMessages,
+                                tools = toolSchemas,
+                            )) {
+                                is ToolTurnOutcome.Failure -> {
+                                    outcome.fallbackEvents.forEach { fb ->
+                                        val fbEvent = AgentEvent.ModelFallback(
+                                            taskId = taskId,
+                                            fromModel = fb.fromModel,
+                                            toModel = fb.toModel,
+                                            reason = fb.reason,
+                                            timestampEpochMs = System.currentTimeMillis(),
+                                        )
+                                        activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
+                                        steps.add(ThinkingStep(UUID.randomUUID().toString(), "Fallback: ${fb.fromModel} -> ${fb.toModel} (${fb.reason})", status = AgentTaskStatus.RUNNING))
                                     }
-                                    activeTask.value = null
-                                }
-                                is ProviderStreamEvent.Failed -> {
-                                    if (buffer.isEmpty()) buffer.append(evt.error.message)
+                                    buffer.clear()
+                                    buffer.append(outcome.error.message)
                                     finalStatusBadge = "Error"
-                                    steps.add(ThinkingStep(UUID.randomUUID().toString(), evt.error.message, status = AgentTaskStatus.FAILED))
-                                    activeTask.value = null
+                                    steps.add(ThinkingStep(UUID.randomUUID().toString(), outcome.error.message, status = AgentTaskStatus.FAILED))
+                                    break
+                                }
+                                is ToolTurnOutcome.Success -> {
+                                    outcome.fallbackEvents.forEach { fb ->
+                                        val fbEvent = AgentEvent.ModelFallback(
+                                            taskId = taskId,
+                                            fromModel = fb.fromModel,
+                                            toModel = fb.toModel,
+                                            reason = fb.reason,
+                                            timestampEpochMs = System.currentTimeMillis(),
+                                        )
+                                        activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
+                                        steps.add(ThinkingStep(UUID.randomUUID().toString(), "Fallback: ${fb.fromModel} -> ${fb.toModel} (${fb.reason})", status = AgentTaskStatus.RUNNING))
+                                    }
+                                    finalStatusBadge = outcome.modelId
+                                    chatPinnedModels.value = chatPinnedModels.value.toMutableMap().apply {
+                                        put(convId, outcome.modelId)
+                                    }
+
+                                    if (outcome.toolCalls.isEmpty()) {
+                                        buffer.clear()
+                                        buffer.append(outcome.content)
+                                        steps.add(ThinkingStep(UUID.randomUUID().toString(), "Completed via ${outcome.modelId}", status = AgentTaskStatus.COMPLETED))
+                                        break
+                                    }
+
+                                    // Append assistant tool_calls message
+                                    loopMessages += buildJsonObject {
+                                        put("role", "assistant")
+                                        put("content", outcome.content)
+                                        put("tool_calls", buildJsonArray {
+                                            outcome.toolCalls.forEach { tc ->
+                                                add(buildJsonObject {
+                                                    put("id", tc.id)
+                                                    put("type", "function")
+                                                    put("function", buildJsonObject {
+                                                        put("name", tc.name)
+                                                        put("arguments", tc.argumentsJson)
+                                                    })
+                                                })
+                                            }
+                                        })
+                                    }
+
+                                    // Execute each tool call via PermissionEvaluator + real Workspace/Terminal/Device engines
+                                    for (tc in outcome.toolCalls) {
+                                        liveStatusLabel.value = describeToolExecution(tc.name, tc.argumentsJson)
+                                        steps.add(ThinkingStep(UUID.randomUUID().toString(), liveStatusLabel.value ?: "Running ${tc.name}", status = AgentTaskStatus.EXECUTING))
+                                        val toolResult = executeGravityToolCall(
+                                            call = tc,
+                                            projectId = activeProjectId,
+                                            policy = policy,
+                                            globalCap = prefs.globalAutonomyCap,
+                                        )
+                                        loopMessages += buildJsonObject {
+                                            put("role", "tool")
+                                            put("tool_call_id", tc.id)
+                                            put("content", toolResult)
+                                        }
+                                    }
+                                    liveStatusLabel.value = "Synthesizing response..."
                                 }
                             }
                         }
@@ -454,6 +533,7 @@ class ChatViewModel @Inject constructor(
                         val finalContent = buffer.toString().ifBlank { "No response received." }
                         val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
                         streamingMessage.value = null
+                        liveStatusLabel.value = null
                         conversationRepository.addMessage(
                             Message(
                                 id = assistantMsgId,
@@ -478,6 +558,7 @@ class ChatViewModel @Inject constructor(
                         }
                     } finally {
                         streamingMessage.value = null
+                        liveStatusLabel.value = null
                         isGenerating.value = false
                         activeTask.value = null
                     }
@@ -751,6 +832,7 @@ class ChatViewModel @Inject constructor(
             appendLine("- Build apps, websites, APIs, and scripts; read, write, patch, and review code with unified diffs.")
             appendLine("- Execute authorized commands via Gravity Sandbox, Termux (`RUN_COMMAND`), or configured SSH targets.")
             appendLine("- Manage Git repositories (status, diff, staging, commits via JGit), preview localhost web apps in the hardened Preview Browser, launch installed Android apps, perform user-approved UI automation, use Streamable HTTP MCP tools, and delegate bounded tasks to specialist subagents.")
+            appendLine("- CRITICAL EXECUTION RULE: When asked to create a website, app, script, or file, NEVER tell the user to manually create or save files. Always call `workspace_write_file` to save the actual files inside `AI_Workspace/Projects/$projectId/` and report the exact saved file paths.")
             appendLine()
             appendLine("## Storage & Workspace Architecture")
             appendLine("- Primary Workspace: `$workspaceName` containing `Projects/`, `Memory/`, `Skills/`, `temp/` (cleanable temporary scratch space), `Logs/`, `Downloads/`, `Backups/`, and `Exports/`.")
@@ -806,6 +888,153 @@ class ChatViewModel @Inject constructor(
                 updatedAtEpochMs = now,
             ),
         )
+    }
+
+    private fun buildGravityToolSchemas(): JsonArray = buildJsonArray {
+        fun fn(name: String, desc: String, props: JsonObject, required: List<String>) = buildJsonObject {
+            put("type", "function")
+            put("function", buildJsonObject {
+                put("name", name)
+                put("description", desc)
+                put("parameters", buildJsonObject {
+                    put("type", "object")
+                    put("properties", props)
+                    put("required", buildJsonArray { required.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } })
+                })
+            })
+        }
+        add(fn(
+            "workspace_write_file",
+            "Write or create a file inside the active AI_Workspace project directory.",
+            buildJsonObject {
+                put("path", buildJsonObject { put("type", "string"); put("description", "Relative path such as index.html or src/app.js") })
+                put("content", buildJsonObject { put("type", "string"); put("description", "Full file contents") })
+            },
+            listOf("path", "content"),
+        ))
+        add(fn(
+            "workspace_read_file",
+            "Read a file inside the active AI_Workspace project directory.",
+            buildJsonObject {
+                put("path", buildJsonObject { put("type", "string"); put("description", "Relative path inside project") })
+            },
+            listOf("path"),
+        ))
+        add(fn(
+            "workspace_list_files",
+            "List files and folders inside the active AI_Workspace project directory.",
+            buildJsonObject {
+                put("path", buildJsonObject { put("type", "string"); put("description", "Relative folder path, empty for root") })
+            },
+            emptyList(),
+        ))
+        add(fn(
+            "terminal_execute",
+            "Execute a permitted shell command inside the project workspace.",
+            buildJsonObject {
+                put("command", buildJsonObject { put("type", "string"); put("description", "Shell command to execute") })
+            },
+            listOf("command"),
+        ))
+        add(fn(
+            "device_open_app",
+            "Launch an installed Android app by package name or app name.",
+            buildJsonObject {
+                put("package_name", buildJsonObject { put("type", "string"); put("description", "Android package name e.g. com.termux") })
+            },
+            listOf("package_name"),
+        ))
+        add(fn(
+            "preview_open",
+            "Open a localhost URL or saved HTML file in Gravity's Preview Browser.",
+            buildJsonObject {
+                put("url", buildJsonObject { put("type", "string"); put("description", "http://127.0.0.1:... or https://...") })
+            },
+            listOf("url"),
+        ))
+    }
+
+    private fun describeToolExecution(name: String, argsJson: String): String {
+        val args = runCatching { toolJson.parseToJsonElement(argsJson).jsonObject }.getOrNull()
+        return when (name) {
+            "workspace_write_file" -> "Saving ${args?.get("path")?.jsonPrimitive?.content ?: "file"} to AI_Workspace..."
+            "workspace_read_file" -> "Reading ${args?.get("path")?.jsonPrimitive?.content ?: "file"}..."
+            "workspace_list_files" -> "Inspecting AI_Workspace files..."
+            "terminal_execute" -> "Running command: ${args?.get("command")?.jsonPrimitive?.content?.take(32) ?: "shell"}..."
+            "device_open_app" -> "Opening app ${args?.get("package_name")?.jsonPrimitive?.content ?: ""}..."
+            "preview_open" -> "Opening preview..."
+            else -> "Running $name..."
+        }
+    }
+
+    private suspend fun executeGravityToolCall(
+        call: AgentToolCall,
+        projectId: String,
+        policy: PermissionPolicy,
+        globalCap: com.kingtech1120.gravity.core.model.AutonomyMode,
+    ): String {
+        val args = runCatching { toolJson.parseToJsonElement(call.argumentsJson).jsonObject }.getOrNull()
+            ?: return "Invalid JSON arguments for ${call.name}"
+        val projectRoot = workspaceEngine.getProjectRoot(projectId)
+
+        return when (call.name) {
+            "workspace_write_file" -> {
+                val path = args["path"]?.jsonPrimitive?.content.orEmpty()
+                val content = args["content"]?.jsonPrimitive?.content.orEmpty()
+                val decision = permissionEvaluator.evaluate(globalCap, policy, PermissionType.FILE_EDIT, OperationRisk.LOW)
+                if (decision is PermissionDecision.Denied) return "Permission denied for file editing."
+                workspaceEngine.writeFileAtomic(projectRoot, path, content).fold(
+                    onSuccess = {
+                        val savedAbs = java.io.File(projectRoot, path).absolutePath
+                        "Saved successfully to $savedAbs (${content.length} chars)."
+                    },
+                    onFailure = { "Write failed: ${it.message}" },
+                )
+            }
+            "workspace_read_file" -> {
+                val path = args["path"]?.jsonPrimitive?.content.orEmpty()
+                workspaceEngine.readFile(projectRoot, path).fold(
+                    onSuccess = { it.take(8_000) },
+                    onFailure = { "Read failed: ${it.message}" },
+                )
+            }
+            "workspace_list_files" -> {
+                val path = args["path"]?.jsonPrimitive?.content.orEmpty()
+                workspaceEngine.listDirectory(projectRoot, path).fold(
+                    onSuccess = { entries -> entries.joinToString("\n") { (if (it.isDirectory) "[DIR] " else "") + it.relativePath } },
+                    onFailure = { "List failed: ${it.message}" },
+                )
+            }
+            "terminal_execute" -> {
+                val cmd = args["command"]?.jsonPrimitive?.content.orEmpty()
+                val res = terminalEngine.execute(
+                    request = TerminalCommandRequest(
+                        command = cmd,
+                        workingDirectory = projectRoot.absolutePath,
+                        target = TerminalTarget.APP_SANDBOX,
+                        risk = OperationRisk.MEDIUM,
+                    ),
+                    policy = policy,
+                    authorizedProjectRoot = projectRoot,
+                )
+                "Exit code ${res.exitCode}\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}".take(6_000)
+            }
+            "device_open_app" -> {
+                val pkg = args["package_name"]?.jsonPrimitive?.content.orEmpty()
+                appLauncher.launchApp(pkg, policy).fold(
+                    onSuccess = { "Opened $pkg" },
+                    onFailure = { "Failed to open $pkg: ${it.message}" },
+                )
+            }
+            "preview_open" -> {
+                val url = args["url"]?.jsonPrimitive?.content.orEmpty()
+                previewManager.openPreview(url, allowRemoteHttpException = false, policy = policy).fold(
+                    onSuccess = { "Opened preview at $url" },
+                    onFailure = { "Preview failed: ${it.message}" },
+                )
+            }
+            else -> "Unsupported tool: ${call.name}"
+        }
     }
 
     private fun inferTaskType(prompt: String): TaskType {

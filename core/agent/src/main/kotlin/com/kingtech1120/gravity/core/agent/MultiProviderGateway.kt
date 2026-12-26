@@ -14,6 +14,15 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
@@ -43,6 +52,27 @@ private data class AnthropicDeltaDto(
     val type: String? = null,
     val text: String? = null,
 )
+
+data class AgentToolCall(
+    val id: String,
+    val name: String,
+    val argumentsJson: String,
+)
+
+sealed interface ToolTurnOutcome {
+    data class Success(
+        val content: String,
+        val toolCalls: List<AgentToolCall>,
+        val modelId: String,
+        val providerName: String,
+        val fallbackEvents: List<ProviderStreamEvent.FallbackTriggered> = emptyList(),
+    ) : ToolTurnOutcome
+
+    data class Failure(
+        val error: AgentError,
+        val fallbackEvents: List<ProviderStreamEvent.FallbackTriggered> = emptyList(),
+    ) : ToolTurnOutcome
+}
 
 sealed interface ProviderStreamEvent {
     data class TextDelta(val chunk: String) : ProviderStreamEvent
@@ -244,4 +274,170 @@ class MultiProviderGateway @Inject constructor(
     }
 
     private class ProviderHttpException(val statusCode: Int, val body: String) : Exception("HTTP $statusCode")
+
+    suspend fun chatTurnWithTools(
+        candidates: List<Pair<ModelDescriptor, ProviderConfig>>,
+        messages: List<JsonObject>,
+        tools: JsonArray,
+        fallbackPolicy: FallbackPolicy = FallbackPolicy(),
+    ): ToolTurnOutcome = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        if (candidates.isEmpty()) {
+            return@withContext ToolTurnOutcome.Failure(
+                AgentError.ModelUnavailable("No eligible model/provider available for this request."),
+            )
+        }
+
+        var lastError: AgentError = AgentError.Unknown("All providers failed.")
+        val fallbackEvents = mutableListOf<ProviderStreamEvent.FallbackTriggered>()
+
+        for (index in candidates.indices) {
+            val (model, provider) = candidates[index]
+            if (index > 0) {
+                val prev = candidates[index - 1].first
+                fallbackEvents += ProviderStreamEvent.FallbackTriggered(
+                    fromModel = prev.displayName,
+                    toModel = model.displayName,
+                    reason = lastError.message,
+                )
+            }
+
+            val baseUrl = provider.endpointUrl.ifBlank { provider.providerKind.defaultBaseUrl }.trimEnd('/')
+            val urlErr = validateEndpointUrl(baseUrl)
+            if (urlErr != null) {
+                lastError = AgentError.ConnectionFailure(urlErr)
+                continue
+            }
+
+            val apiKey = credentialRepository.readDecryptedApiKey(provider.id)
+            var attempt = 0
+            while (attempt < fallbackPolicy.maxRetriesPerProvider) {
+                attempt++
+                if (attempt > 1) {
+                    val jitter = Random.nextLong(50L, 250L)
+                    delay((fallbackPolicy.baseBackoffMs * attempt + jitter).coerceAtMost(fallbackPolicy.maxBackoffMs))
+                }
+                try {
+                    val (content, toolCalls) = executeSingleToolTurn(
+                        provider = provider,
+                        model = model,
+                        baseUrl = baseUrl,
+                        apiKey = apiKey,
+                        messages = messages,
+                        tools = tools,
+                    )
+                    healthTracker.recordSuccess(provider.id)
+                    return@withContext ToolTurnOutcome.Success(
+                        content = content,
+                        toolCalls = toolCalls,
+                        modelId = model.id,
+                        providerName = provider.name,
+                        fallbackEvents = fallbackEvents,
+                    )
+                } catch (ce: kotlinx.coroutines.CancellationException) {
+                    throw ce
+                } catch (e: ProviderHttpException) {
+                    lastError = HermesErrorClassifier.fromHttpStatus(e.statusCode, e.body)
+                    healthTracker.recordFailure(provider.id, lastError, fallbackPolicy)
+                    if (!HermesErrorClassifier.isSafeToRetry(lastError, false)) break
+                } catch (t: Throwable) {
+                    lastError = HermesErrorClassifier.fromThrowable(t)
+                    healthTracker.recordFailure(provider.id, lastError, fallbackPolicy)
+                    if (!HermesErrorClassifier.isSafeToRetry(lastError, false)) break
+                }
+            }
+            if (!fallbackPolicy.allowCrossProviderFallback) break
+        }
+        ToolTurnOutcome.Failure(lastError, fallbackEvents)
+    }
+
+    private fun executeSingleToolTurn(
+        provider: ProviderConfig,
+        model: ModelDescriptor,
+        baseUrl: String,
+        apiKey: String?,
+        messages: List<JsonObject>,
+        tools: JsonArray,
+    ): Pair<String, List<AgentToolCall>> {
+        val isAnthropic = provider.providerKind == ProviderKind.ANTHROPIC
+        val endpoint = if (isAnthropic) "$baseUrl/messages" else "$baseUrl/chat/completions"
+
+        val payloadJson = if (isAnthropic) {
+            val systemText = messages.filter { it["role"]?.jsonPrimitive?.content == "system" }
+                .joinToString("\n\n") { it["content"]?.jsonPrimitive?.content.orEmpty() }
+            val nonSystem = messages.filterNot { it["role"]?.jsonPrimitive?.content == "system" }
+            buildJsonObject {
+                put("model", model.id)
+                put("max_tokens", 4096)
+                if (systemText.isNotBlank()) put("system", systemText)
+                put("messages", JsonArray(nonSystem.map { m ->
+                    val role = m["role"]?.jsonPrimitive?.content ?: "user"
+                    val mappedRole = if (role == "tool") "user" else role
+                    buildJsonObject {
+                        put("role", mappedRole)
+                        put("content", m["content"]?.jsonPrimitive?.content.orEmpty())
+                    }
+                }))
+                put("stream", false)
+            }.toString()
+        } else {
+            buildJsonObject {
+                put("model", model.id)
+                put("messages", JsonArray(messages))
+                if (tools.isNotEmpty() && model.capabilities.supportsTools) {
+                    put("tools", tools)
+                    put("tool_choice", "auto")
+                }
+                put("stream", false)
+            }.toString()
+        }
+
+        val conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            doOutput = true
+            connectTimeout = 15_000
+            readTimeout = 90_000
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            if (isAnthropic) {
+                if (!apiKey.isNullOrBlank()) setRequestProperty("x-api-key", apiKey)
+                setRequestProperty("anthropic-version", "2023-06-01")
+            } else if (!apiKey.isNullOrBlank()) {
+                setRequestProperty("Authorization", "Bearer $apiKey")
+            }
+        }
+
+        return try {
+            conn.outputStream.use { it.write(payloadJson.toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            if (code !in 200..299) {
+                val errBody = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw ProviderHttpException(code, errBody)
+            }
+            val raw = conn.inputStream.bufferedReader().use { it.readText() }
+            val obj = json.parseToJsonElement(raw).jsonObject
+            if (isAnthropic) {
+                val text = obj["content"]?.jsonArray
+                    ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.content }
+                    ?.joinToString("")
+                    .orEmpty()
+                text to emptyList()
+            } else {
+                val msg = obj["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
+                val content = msg?.get("content")?.let { elem ->
+                    if (elem is JsonPrimitive) elem.content else ""
+                }.orEmpty()
+                val calls = msg?.get("tool_calls")?.jsonArray?.mapNotNull { tc ->
+                    val tcObj = tc.jsonObject
+                    val id = tcObj["id"]?.jsonPrimitive?.content ?: "call_${System.nanoTime()}"
+                    val fn = tcObj["function"]?.jsonObject ?: return@mapNotNull null
+                    val name = fn["name"]?.jsonPrimitive?.content ?: return@mapNotNull null
+                    val args = fn["arguments"]?.jsonPrimitive?.content ?: "{}"
+                    AgentToolCall(id = id, name = name, argumentsJson = args)
+                }.orEmpty()
+                content to calls
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
 }

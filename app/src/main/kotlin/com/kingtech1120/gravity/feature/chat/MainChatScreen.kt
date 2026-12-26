@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -46,12 +48,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -166,8 +172,27 @@ fun MainChatScreen(
         }
 
         // Messages or Empty State
+        val listState = rememberLazyListState()
+        val coroutineScope = rememberCoroutineScope()
+        var hasScrolledUpOnce by remember { mutableStateOf(false) }
+        val canScrollDown by remember { derivedStateOf { listState.canScrollForward } }
+
+        LaunchedEffect(listState.isScrollInProgress, canScrollDown) {
+            if (listState.isScrollInProgress && canScrollDown) {
+                hasScrolledUpOnce = true
+            } else if (!canScrollDown) {
+                hasScrolledUpOnce = false
+            }
+        }
+
+        LaunchedEffect(uiState.messages.size, uiState.liveStatusLabel) {
+            if (uiState.messages.isNotEmpty() && !hasScrolledUpOnce) {
+                listState.animateScrollToItem(uiState.messages.lastIndex)
+            }
+        }
+
         Box(modifier = Modifier.weight(1f)) {
-            if (uiState.messages.isEmpty()) {
+            if (uiState.messages.isEmpty() && uiState.liveStatusLabel == null) {
                 GravityEmptyState(
                     title = "Gravity Agent",
                     subtitle = "Describe a coding task, inspect AI_Workspace, or configure your providers in Settings.",
@@ -176,6 +201,7 @@ fun MainChatScreen(
                 )
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp),
@@ -186,6 +212,65 @@ fun MainChatScreen(
                             message = msg,
                             onRegenerate = { onSendMessage(msg.content) },
                         )
+                    }
+                    uiState.liveStatusLabel?.let { statusText ->
+                        item(key = "live_processing_status") {
+                            Surface(
+                                shape = GravityShapes.md,
+                                color = colors.surfaceElevated,
+                                border = BorderStroke(1.dp, colors.electricBlue.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.electricBlue),
+                                    )
+                                    Text(
+                                        text = statusText,
+                                        style = GravityTypography.bodySmall,
+                                        color = colors.onSurface,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item(key = "bottom_spacer") {
+                        Spacer(Modifier.height(8.dp))
+                    }
+                }
+
+                if (hasScrolledUpOnce && canScrollDown) {
+                    Surface(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(bottom = 12.dp)
+                            .size(40.dp),
+                        shape = CircleShape,
+                        color = colors.surfaceElevated,
+                        border = BorderStroke(1.dp, colors.border),
+                        onClick = {
+                            coroutineScope.launch {
+                                if (uiState.messages.isNotEmpty()) {
+                                    listState.animateScrollToItem(uiState.messages.lastIndex)
+                                }
+                                hasScrolledUpOnce = false
+                            }
+                        },
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Scroll to bottom",
+                                tint = colors.onSurface,
+                            )
+                        }
                     }
                 }
             }

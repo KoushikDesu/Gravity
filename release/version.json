@@ -1,6 +1,6 @@
 {
-  "tag_name": "v1.0.7",
-  "body": "Gravity v1.0.7-debug: Per-chat fallback model pinning, inline composer model selector pill beside voice button, Gravity identity/capabilities/storage system prompt, and Hermes-style persistent USER/MEMORY injection & auto-extraction.",
+  "tag_name": "v1.0.8",
+  "body": "Gravity v1.0.8-debug: Real Hermes tool-calling loop (saves websites/files directly into AI_Workspace, runs terminal commands, opens apps & previews), live ChatGPT/Gemini-style processing pill, and scroll-to-bottom downward arrow.",
   "html_url": "https://github.com/KoushikDesu/Gravity/blob/main/README.md",
   "assets": [
     {
