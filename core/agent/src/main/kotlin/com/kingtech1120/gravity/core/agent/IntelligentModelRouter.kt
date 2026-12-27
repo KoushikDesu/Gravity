@@ -78,6 +78,20 @@ object DefaultModelCatalog {
         )
         ProviderKind.OPENROUTER -> listOf(
             ModelDescriptor(
+                id = "openrouter/auto",
+                providerId = provider.id,
+                providerKind = ProviderKind.OPENROUTER,
+                displayName = "OpenRouter Auto (Best Available)",
+                capabilities = ModelCapabilities(
+                    contextWindowTokens = 200_000,
+                    supportsTools = true,
+                    supportsVision = true,
+                    supportsReasoning = true,
+                    codingScore = 95,
+                    reasoningScore = 94,
+                ),
+            ),
+            ModelDescriptor(
                 id = "anthropic/claude-sonnet-4",
                 providerId = provider.id,
                 providerKind = ProviderKind.OPENROUTER,

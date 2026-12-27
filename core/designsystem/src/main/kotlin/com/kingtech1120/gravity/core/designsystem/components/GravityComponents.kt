@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -225,27 +227,86 @@ fun GravityDropdownSelector(
                 Text("▼", style = GravityTypography.labelSmall, color = colors.electricBlue)
             }
         }
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false },
-            modifier = Modifier
-                .background(colors.surfaceElevated)
-                .heightIn(max = 280.dp),
-        ) {
-            options.forEachIndexed { idx, opt ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = opt,
-                            style = GravityTypography.bodyMedium,
-                            color = if (opt == selectedText) colors.electricBlue else colors.onSurface,
+        if (options.size > 10 && expanded) {
+            var searchQuery by remember { mutableStateOf("") }
+            val filtered = remember(options, searchQuery) {
+                val indexed = options.mapIndexed { idx, opt -> idx to opt }
+                if (searchQuery.isBlank()) indexed
+                else indexed.filter { (_, opt) -> opt.contains(searchQuery.trim(), ignoreCase = true) }
+            }
+            AlertDialog(
+                onDismissRequest = { expanded = false },
+                containerColor = colors.surfaceElevated,
+                title = {
+                    Text(
+                        text = "$label (${options.size})",
+                        style = GravityTypography.labelLarge,
+                        color = colors.onSurface,
+                    )
+                },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        GravityTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            placeholder = "Search $label...",
                         )
-                    },
-                    onClick = {
-                        expanded = false
-                        onOptionSelected(idx, opt)
-                    },
-                )
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 340.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            itemsIndexed(filtered, key = { _, pair -> "${pair.first}_${pair.second}" }) { _, (originalIdx, opt) ->
+                                Surface(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    shape = GravityShapes.sm,
+                                    color = if (opt == selectedText) colors.accentContainer else colors.surfaceSecondary,
+                                    onClick = {
+                                        expanded = false
+                                        onOptionSelected(originalIdx, opt)
+                                    },
+                                ) {
+                                    Text(
+                                        text = opt,
+                                        style = GravityTypography.bodyMedium,
+                                        color = if (opt == selectedText) colors.electricBlue else colors.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { expanded = false }) {
+                        Text("Close", color = colors.textSecondary)
+                    }
+                },
+            )
+        } else {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                modifier = Modifier
+                    .background(colors.surfaceElevated)
+                    .heightIn(max = 280.dp),
+            ) {
+                options.forEachIndexed { idx, opt ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = opt,
+                                style = GravityTypography.bodyMedium,
+                                color = if (opt == selectedText) colors.electricBlue else colors.onSurface,
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            onOptionSelected(idx, opt)
+                        },
+                    )
+                }
             }
         }
     }

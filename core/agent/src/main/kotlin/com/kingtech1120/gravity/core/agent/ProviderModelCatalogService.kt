@@ -51,7 +51,11 @@ class ProviderModelCatalogService @Inject constructor(
                             ?.mapNotNull { it.jsonPrimitive.content }
                             .orEmpty()
                         val supportsChat = methods.isEmpty() || methods.any { it.equals("generateContent", ignoreCase = true) }
-                        if (supportsChat && id.contains("gemini", ignoreCase = true)) id else null
+                        val isExcluded = id.contains("embedding", ignoreCase = true) ||
+                            id.contains("imagen", ignoreCase = true) ||
+                            id.contains("veo", ignoreCase = true) ||
+                            id.contains("aqa", ignoreCase = true)
+                        if (supportsChat && !isExcluded) id else null
                     }
                 }
                 ProviderKind.ANTHROPIC -> {

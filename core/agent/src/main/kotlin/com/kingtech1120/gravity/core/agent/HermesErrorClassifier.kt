@@ -8,20 +8,26 @@ import javax.net.ssl.SSLException
 
 object HermesErrorClassifier {
 
-    fun fromHttpStatus(statusCode: Int, responseBody: String): AgentError = when (statusCode) {
-        401, 403 -> AgentError.AuthenticationFailure("Authentication failed (HTTP $statusCode). Check your Hermes API_SERVER_KEY.")
-        404 -> AgentError.ModelUnavailable("Requested model or endpoint not found (HTTP 404).")
-        413 -> AgentError.ContextLimitExceeded("Context window or payload limit exceeded (HTTP 413).")
-        429 -> AgentError.RateLimited("Hermes gateway rate-limited (HTTP 429). Retry shortly.")
-        400, 422 -> {
-            if (responseBody.contains("context", ignoreCase = true) || responseBody.contains("token", ignoreCase = true)) {
-                AgentError.ContextLimitExceeded("Context limit exceeded: ${responseBody.take(160)}")
-            } else {
-                AgentError.InvalidToolCall("Bad request (HTTP $statusCode): ${responseBody.take(160)}")
+    fun fromHttpStatus(statusCode: Int, responseBody: String): AgentError {
+        val snippet = responseBody.trim().take(160)
+        val suffix = if (snippet.isNotBlank()) " — $snippet" else ""
+        return when (statusCode) {
+            401, 403 -> AgentError.AuthenticationFailure("Authentication failed (HTTP $statusCode)$suffix")
+            404 -> AgentError.ModelUnavailable("Requested model or endpoint not found (HTTP 404)$suffix")
+            408 -> AgentError.ConnectionFailure("Request timed out (HTTP 408)$suffix")
+            410 -> AgentError.ModelUnavailable("Model or endpoint retired/gone (HTTP 410)$suffix")
+            413 -> AgentError.ContextLimitExceeded("Context window or payload limit exceeded (HTTP 413)$suffix")
+            429 -> AgentError.RateLimited("Provider rate-limited (HTTP 429)$suffix")
+            400, 422 -> {
+                if (responseBody.contains("context", ignoreCase = true) || responseBody.contains("token", ignoreCase = true)) {
+                    AgentError.ContextLimitExceeded("Context limit exceeded: $snippet")
+                } else {
+                    AgentError.InvalidToolCall("Bad request (HTTP $statusCode): $snippet")
+                }
             }
+            in 500..599 -> AgentError.RuntimeUnavailable("Provider server error (HTTP $statusCode)$suffix")
+            else -> AgentError.Unknown("Unexpected HTTP $statusCode from provider$suffix")
         }
-        in 500..599 -> AgentError.RuntimeUnavailable("Hermes server error (HTTP $statusCode).")
-        else -> AgentError.Unknown("Unexpected HTTP $statusCode from Hermes gateway.")
     }
 
     fun fromThrowable(t: Throwable): AgentError = when (t) {

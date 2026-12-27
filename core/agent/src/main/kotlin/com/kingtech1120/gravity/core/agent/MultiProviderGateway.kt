@@ -175,15 +175,17 @@ class MultiProviderGateway @Inject constructor(
                 } catch (ce: kotlinx.coroutines.CancellationException) {
                     throw ce
                 } catch (e: ProviderHttpException) {
-                    lastError = HermesErrorClassifier.fromHttpStatus(e.statusCode, e.body)
-                    healthTracker.recordFailure(provider.id, lastError, fallbackPolicy)
-                    if (!HermesErrorClassifier.isSafeToRetry(lastError, anyTextEmitted || hasSideEffectsStarted())) {
+                    val classified = HermesErrorClassifier.fromHttpStatus(e.statusCode, e.body)
+                    lastError = AgentError.Unknown("[${provider.name} • ${model.id}] ${classified.message}")
+                    healthTracker.recordFailure(provider.id, classified, fallbackPolicy)
+                    if (!HermesErrorClassifier.isSafeToRetry(classified, anyTextEmitted || hasSideEffectsStarted())) {
                         break
                     }
                 } catch (t: Throwable) {
-                    lastError = HermesErrorClassifier.fromThrowable(t)
-                    healthTracker.recordFailure(provider.id, lastError, fallbackPolicy)
-                    if (!HermesErrorClassifier.isSafeToRetry(lastError, anyTextEmitted || hasSideEffectsStarted())) {
+                    val classified = HermesErrorClassifier.fromThrowable(t)
+                    lastError = AgentError.Unknown("[${provider.name} • ${model.id}] ${classified.message}")
+                    healthTracker.recordFailure(provider.id, classified, fallbackPolicy)
+                    if (!HermesErrorClassifier.isSafeToRetry(classified, anyTextEmitted || hasSideEffectsStarted())) {
                         break
                     }
                 }

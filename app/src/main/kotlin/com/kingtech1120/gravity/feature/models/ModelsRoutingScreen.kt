@@ -433,7 +433,7 @@ fun ModelsRoutingScreen(
     addModelForProvider?.let { targetProvider ->
         var modelSearch by remember { mutableStateOf("") }
         val options = remember(catalogModels, targetProvider, modelSearch) {
-            val base = catalogModels.ifEmpty { targetProvider.providerKind.suggestedModels() }
+            val base = (catalogModels + targetProvider.providerKind.suggestedModels()).distinct()
             if (modelSearch.isBlank()) base else base.filter { it.contains(modelSearch.trim(), ignoreCase = true) }
         }
         AlertDialog(
