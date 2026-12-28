@@ -426,7 +426,7 @@ class MultiProviderGateway @Inject constructor(
             } else {
                 val msg = obj["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
                 val content = msg?.get("content")?.let { elem ->
-                    if (elem is JsonPrimitive) elem.content else ""
+                    if (elem is JsonPrimitive && elem.isString) elem.content else ""
                 }.orEmpty()
                 val calls = msg?.get("tool_calls")?.jsonArray?.mapNotNull { tc ->
                     val tcObj = tc.jsonObject

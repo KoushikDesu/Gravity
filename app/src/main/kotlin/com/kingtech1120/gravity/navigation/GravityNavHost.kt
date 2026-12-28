@@ -163,11 +163,15 @@ fun GravityNavHost() {
             AgentActivityScreen(
                 activeTask = chatState.activeTask,
                 activityLog = chatState.activityLog,
+                todoItems = chatState.todoItems,
+                canContinue = chatState.canContinueTask && !chatState.isGenerating,
+                interruptionReason = chatState.interruptionReason,
                 onBack = { navController.popBackStack() },
                 onOpenAgentIntelligence = { navController.navigate(GravityDestinations.AGENT_INTELLIGENCE) },
                 onPause = chatViewModel::pauseActiveTask,
                 onResume = chatViewModel::resumeActiveTask,
                 onStop = chatViewModel::stopActiveTask,
+                onContinue = chatViewModel::continueInterruptedTask,
             )
         }
 

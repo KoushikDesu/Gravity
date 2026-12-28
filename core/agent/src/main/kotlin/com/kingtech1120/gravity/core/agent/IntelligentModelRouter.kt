@@ -120,10 +120,10 @@ object DefaultModelCatalog {
                 ),
             ),
             ModelDescriptor(
-                id = "meta-llama/llama-3.3-70b-instruct:free",
+                id = "meta-llama/llama-3.3-70b-instruct",
                 providerId = provider.id,
                 providerKind = ProviderKind.OPENROUTER,
-                displayName = "Llama 3.3 70B (Free)",
+                displayName = "Llama 3.3 70B",
                 capabilities = ModelCapabilities(
                     contextWindowTokens = 128_000,
                     supportsTools = true,
@@ -134,13 +134,13 @@ object DefaultModelCatalog {
                 priorityOrder = 2,
             ),
             ModelDescriptor(
-                id = "deepseek/deepseek-r1:free",
+                id = "deepseek/deepseek-r1",
                 providerId = provider.id,
                 providerKind = ProviderKind.OPENROUTER,
-                displayName = "DeepSeek R1 (Free)",
+                displayName = "DeepSeek R1",
                 capabilities = ModelCapabilities(
                     contextWindowTokens = 64_000,
-                    supportsTools = false,
+                    supportsTools = true,
                     supportsReasoning = true,
                     isFastLowCost = true,
                     codingScore = 85,

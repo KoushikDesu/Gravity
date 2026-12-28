@@ -245,6 +245,7 @@ fun MainChatScreen(
                                 }
                                 quotedText = snippet
                             },
+                            onOpenActivity = onOpenActivityDetails,
                         )
                     }
                     uiState.liveStatusLabel?.let { statusText ->
@@ -568,6 +569,7 @@ private fun ChatMessageItem(
     message: Message,
     onRegenerate: () -> Unit,
     onQuoteMessage: (String) -> Unit,
+    onOpenActivity: () -> Unit,
 ) {
     val colors = GravityTheme.colors
     val clipboard = LocalClipboardManager.current
@@ -593,8 +595,6 @@ private fun ChatMessageItem(
             Text(timeLabel, style = GravityTypography.monoSmall, color = colors.textMuted)
         }
     } else {
-        var thinkingExpanded by remember { mutableStateOf(false) }
-
         Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -607,62 +607,6 @@ private fun ChatMessageItem(
                 )
                 message.statusBadge?.let { badge ->
                     GravityBadge(text = badge)
-                }
-            }
-
-            if (message.thinkingSteps.isNotEmpty()) {
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { thinkingExpanded = !thinkingExpanded },
-                    shape = GravityShapes.md,
-                    color = colors.surfaceElevated,
-                    border = BorderStroke(1.dp, colors.border),
-                ) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Icon(Icons.Default.Psychology, null, tint = colors.electricBlue, modifier = Modifier.size(16.dp))
-                                Text(
-                                    text = "Thinking & Activity",
-                                    style = GravityTypography.labelLarge,
-                                    color = colors.onSurface,
-                                )
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(
-                                    text = "${message.thinkingSteps.size} events",
-                                    style = GravityTypography.monoSmall,
-                                    color = colors.textMuted,
-                                )
-                                Icon(
-                                    imageVector = if (thinkingExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = "Toggle thinking",
-                                    tint = colors.textSecondary,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
-                        }
-
-                        AnimatedVisibility(visible = thinkingExpanded) {
-                            Column(
-                                modifier = Modifier.padding(top = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                message.thinkingSteps.forEach { step ->
-                                    Text(
-                                        text = "• ${step.label}",
-                                        style = GravityTypography.bodySmall,
-                                        color = colors.textSecondary,
-                                    )
-                                }
-                            }
-                        }
-                    }
                 }
             }
 
@@ -696,6 +640,16 @@ private fun ChatMessageItem(
                 ) {
                     Icon(Icons.Default.Refresh, null, tint = colors.textMuted, modifier = Modifier.size(14.dp))
                     Text("Retry", style = GravityTypography.bodySmall, color = colors.textSecondary)
+                }
+                if (message.thinkingSteps.isNotEmpty()) {
+                    Row(
+                        modifier = Modifier.clickable(onClick = onOpenActivity),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(Icons.Default.Psychology, null, tint = colors.textMuted, modifier = Modifier.size(14.dp))
+                        Text("Activity (${message.thinkingSteps.size})", style = GravityTypography.bodySmall, color = colors.textSecondary)
+                    }
                 }
             }
         }

@@ -1,6 +1,6 @@
 {
-  "tag_name": "v1.0.11",
-  "body": "Gravity v1.0.11-debug: Live expandable Executing & Process bar above composer, Hermes todo_list task checklist for multi-step jobs, and checkpoint + Continue resume on interruptions or step limits.",
+  "tag_name": "v1.0.12",
+  "body": "Gravity v1.0.12-debug: Real AI_Workspace SAF folder sync, Termux & mobile folder tools, clean chat + full Agent Activity logs & Tasks tab, fixed null/empty tool responses, and updated Hermes model fallbacks.",
   "html_url": "https://github.com/KoushikDesu/Gravity/blob/main/README.md",
   "assets": [
     {

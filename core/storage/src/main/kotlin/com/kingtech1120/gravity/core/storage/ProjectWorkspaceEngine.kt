@@ -1,6 +1,8 @@
 package com.kingtech1120.gravity.core.storage
 
 import android.content.Context
+import android.net.Uri
+import androidx.documentfile.provider.DocumentFile
 import com.kingtech1120.gravity.core.database.PermissionRepository
 import com.kingtech1120.gravity.core.datastore.GravityPreferencesDataSource
 import com.kingtech1120.gravity.core.model.FilePatchProposal
@@ -35,7 +37,90 @@ class ProjectWorkspaceEngine @Inject constructor(
         File(context.filesDir, "AI_Workspace/Projects").apply { mkdirs() }
 
     fun getTempWorkspaceDir(): File =
-        File(context.filesDir, "AI_Workspace/temp_workspace").apply { mkdirs() }
+        File(context.filesDir, "AI_Workspace/temp").apply { mkdirs() }
+
+    suspend fun clearTempWorkspace(): Result<Int> = withContext(Dispatchers.IO) {
+        val tempDir = getTempWorkspaceDir()
+        var deleted = 0
+        tempDir.listFiles().orEmpty().forEach { child ->
+            if (child.deleteRecursively()) deleted++
+        }
+        Result.success(deleted)
+    }
+
+    suspend fun listMobileDirectory(absolutePath: String): Result<List<String>> = withContext(Dispatchers.IO) {
+        val dir = File(absolutePath)
+        if (!dir.exists() || !dir.isDirectory) {
+            return@withContext Result.failure(IllegalArgumentException("Directory not accessible or not found: $absolutePath"))
+        }
+        val items = dir.listFiles()?.sortedWith(compareByDescending<File> { it.isDirectory }.thenBy { it.name.lowercase() })
+            ?.take(100)
+            ?.map { (if (it.isDirectory) "[DIR] " else "") + it.name }
+            ?: return@withContext Result.failure(SecurityException("Access restricted by Android OS for: $absolutePath"))
+        Result.success(items)
+    }
+
+    suspend fun readMobileFile(absolutePath: String, maxChars: Int = 8_000): Result<String> = withContext(Dispatchers.IO) {
+        val file = File(absolutePath)
+        if (!file.exists() || !file.isFile) {
+            return@withContext Result.failure(IllegalArgumentException("File not found: $absolutePath"))
+        }
+        runCatching { file.readText(Charsets.UTF_8).take(maxChars) }
+    }
+
+    suspend fun writeProjectFileAndSyncSaf(
+        projectId: String,
+        relativePath: String,
+        content: String,
+    ): Result<String> {
+        val projectRoot = getProjectRoot(projectId)
+        val writeRes = writeFileAtomic(projectRoot, relativePath, content)
+        if (writeRes.isFailure) {
+            return Result.failure(writeRes.exceptionOrNull() ?: IllegalStateException("Write failed"))
+        }
+        val safSynced = syncFileToSelectedSaf(projectId, relativePath, content)
+        val localPath = File(projectRoot, relativePath).absolutePath
+        return Result.success(
+            if (safSynced != null) "$safSynced (synced with $localPath)" else localPath,
+        )
+    }
+
+    private suspend fun syncFileToSelectedSaf(
+        projectId: String,
+        relativePath: String,
+        content: String,
+    ): String? = withContext(Dispatchers.IO) {
+        runCatching {
+            val prefs = preferencesDataSource.preferences.first()
+            val treeStr = prefs.workspaceTreeUri ?: return@runCatching null
+            if (!treeStr.startsWith("content://")) return@runCatching null
+            val rootDoc = DocumentFile.fromTreeUri(context, Uri.parse(treeStr)) ?: return@runCatching null
+            if (!rootDoc.exists() || !rootDoc.canWrite()) return@runCatching null
+
+            val projectsDir = rootDoc.findFile("Projects")?.takeIf { it.isDirectory }
+                ?: rootDoc.createDirectory("Projects")
+                ?: return@runCatching null
+            val safeProject = projectId.replace(Regex("[^A-Za-z0-9_\\-]"), "_").ifBlank { "default" }
+            var currentDir = projectsDir.findFile(safeProject)?.takeIf { it.isDirectory }
+                ?: projectsDir.createDirectory(safeProject)
+                ?: return@runCatching null
+
+            val parts = relativePath.replace('\\', '/').trimStart('/').split('/').filter { it.isNotBlank() }
+            if (parts.isEmpty()) return@runCatching null
+            for (dirName in parts.dropLast(1)) {
+                currentDir = currentDir.findFile(dirName)?.takeIf { it.isDirectory }
+                    ?: currentDir.createDirectory(dirName)
+                    ?: return@runCatching null
+            }
+            val fileName = parts.last()
+            currentDir.findFile(fileName)?.delete()
+            val docFile = currentDir.createFile("application/octet-stream", fileName) ?: return@runCatching null
+            context.contentResolver.openOutputStream(docFile.uri, "wt")?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+            }
+            "AI_Workspace/Projects/$safeProject/${parts.joinToString("/")}"
+        }.getOrNull()
+    }
 
     fun getProjectRoot(projectId: String): File {
         val safeId = projectId.replace(Regex("[^A-Za-z0-9_\\-]"), "_").ifBlank { "default" }

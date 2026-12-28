@@ -597,7 +597,8 @@ class ChatViewModel @Inject constructor(
                     }
                 }
 
-                    val finalContent = buffer.toString().ifBlank { "No response received." }
+                    val finalContent = buffer.toString().trim().takeIf { it.isNotBlank() && it != "null" }
+                        ?: "Completed without additional text output."
                     val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
                     streamingMessage.value = null
                     conversationRepository.addMessage(
@@ -776,8 +777,16 @@ class ChatViewModel @Inject constructor(
         sessionJob?.cancel()
         sessionJob = viewModelScope.launch {
             val buffer = StringBuilder()
+            val executedSummaries = mutableListOf<String>()
             var finalStatusBadge = "Streaming"
             var interruptedReason: String? = null
+            fun pushEvent(event: AgentEvent) {
+                activityLog.value = (listOf(event) + activityLog.value).take(200)
+            }
+            pushEvent(AgentEvent.Started(taskId = taskId, objective = objective, timestampEpochMs = System.currentTimeMillis()))
+            steps.firstOrNull()?.let { firstStep ->
+                pushEvent(AgentEvent.Planning(taskId = taskId, summary = firstStep.label, timestampEpochMs = System.currentTimeMillis()))
+            }
             try {
                 val toolSchemas = buildGravityToolSchemas()
                 liveStatusLabel.value = "Thinking with $initialModelName..."
@@ -794,14 +803,15 @@ class ChatViewModel @Inject constructor(
                     )) {
                         is ToolTurnOutcome.Failure -> {
                             outcome.fallbackEvents.forEach { fb ->
-                                val fbEvent = AgentEvent.ModelFallback(
-                                    taskId = taskId,
-                                    fromModel = fb.fromModel,
-                                    toModel = fb.toModel,
-                                    reason = fb.reason,
-                                    timestampEpochMs = System.currentTimeMillis(),
+                                pushEvent(
+                                    AgentEvent.ModelFallback(
+                                        taskId = taskId,
+                                        fromModel = fb.fromModel,
+                                        toModel = fb.toModel,
+                                        reason = fb.reason,
+                                        timestampEpochMs = System.currentTimeMillis(),
+                                    ),
                                 )
-                                activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
                                 steps.add(ThinkingStep(UUID.randomUUID().toString(), "Fallback: ${fb.fromModel} -> ${fb.toModel} (${fb.reason})", status = AgentTaskStatus.RUNNING))
                             }
                             interruptedReason = outcome.error.message
@@ -809,19 +819,28 @@ class ChatViewModel @Inject constructor(
                             buffer.append(outcome.error.message)
                             finalStatusBadge = "Interrupted"
                             steps.add(ThinkingStep(UUID.randomUUID().toString(), outcome.error.message, status = AgentTaskStatus.FAILED))
+                            pushEvent(
+                                AgentEvent.Error(
+                                    taskId = taskId,
+                                    message = outcome.error.message,
+                                    recoverable = outcome.error.isTransient,
+                                    timestampEpochMs = System.currentTimeMillis(),
+                                ),
+                            )
                             syncTaskState(iter, AgentTaskStatus.FAILED)
                             break
                         }
                         is ToolTurnOutcome.Success -> {
                             outcome.fallbackEvents.forEach { fb ->
-                                val fbEvent = AgentEvent.ModelFallback(
-                                    taskId = taskId,
-                                    fromModel = fb.fromModel,
-                                    toModel = fb.toModel,
-                                    reason = fb.reason,
-                                    timestampEpochMs = System.currentTimeMillis(),
+                                pushEvent(
+                                    AgentEvent.ModelFallback(
+                                        taskId = taskId,
+                                        fromModel = fb.fromModel,
+                                        toModel = fb.toModel,
+                                        reason = fb.reason,
+                                        timestampEpochMs = System.currentTimeMillis(),
+                                    ),
                                 )
-                                activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
                                 steps.add(ThinkingStep(UUID.randomUUID().toString(), "Fallback: ${fb.fromModel} -> ${fb.toModel} (${fb.reason})", status = AgentTaskStatus.RUNNING))
                             }
                             finalStatusBadge = outcome.modelId
@@ -833,6 +852,7 @@ class ChatViewModel @Inject constructor(
                                 buffer.clear()
                                 buffer.append(outcome.content)
                                 steps.add(ThinkingStep(UUID.randomUUID().toString(), "Completed via ${outcome.modelId}", status = AgentTaskStatus.COMPLETED))
+                                pushEvent(AgentEvent.Completed(taskId = taskId, summary = "Completed via ${outcome.modelId}", timestampEpochMs = System.currentTimeMillis()))
                                 syncTaskState(iter, AgentTaskStatus.COMPLETED, outcome.modelId)
                                 break
                             }
@@ -869,6 +889,24 @@ class ChatViewModel @Inject constructor(
                                     projectId = activeProjectId,
                                     policy = policy,
                                     globalCap = prefs.globalAutonomyCap,
+                                )
+                                executedSummaries += "$actionLabel -> ${toolResult.lineSequence().firstOrNull().orEmpty().take(120)}"
+                                pushEvent(
+                                    AgentEvent.ToolSelected(
+                                        taskId = taskId,
+                                        record = com.kingtech1120.gravity.core.model.ToolInvocationRecord(
+                                            id = tc.id,
+                                            toolName = tc.name,
+                                            arguments = emptyMap(),
+                                            executionScope = if (tc.argumentsJson.contains("termux", ignoreCase = true)) "Termux" else "AI_Workspace",
+                                            permissionType = PermissionType.FILE_EDIT,
+                                            risk = OperationRisk.LOW,
+                                            status = AgentTaskStatus.COMPLETED,
+                                            resultSummary = "$actionLabel\n${toolResult.take(180)}",
+                                            timestampEpochMs = System.currentTimeMillis(),
+                                        ),
+                                        timestampEpochMs = System.currentTimeMillis(),
+                                    ),
                                 )
                                 loopMessages += buildJsonObject {
                                     put("role", "tool")
@@ -909,7 +947,12 @@ class ChatViewModel @Inject constructor(
                     )
                 }
 
-                val finalContent = buffer.toString().ifBlank { "No response received." }
+                val finalContent = buffer.toString().trim().takeIf { it.isNotBlank() && it != "null" }
+                    ?: if (executedSummaries.isNotEmpty()) {
+                        "Completed actions:\n" + executedSummaries.joinToString("\n") { "- $it" }
+                    } else {
+                        "Completed without additional text output."
+                    }
                 val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
                 streamingMessage.value = null
                 liveStatusLabel.value = null
@@ -1037,11 +1080,12 @@ class ChatViewModel @Inject constructor(
             appendLine("- Build apps, websites, APIs, and scripts; read, write, patch, and review code with unified diffs.")
             appendLine("- Execute authorized commands via Gravity Sandbox, Termux (`RUN_COMMAND`), or configured SSH targets.")
             appendLine("- Manage Git repositories (status, diff, staging, commits via JGit), preview localhost web apps in the hardened Preview Browser, launch installed Android apps, perform user-approved UI automation, use Streamable HTTP MCP tools, and delegate bounded tasks to specialist subagents.")
-            appendLine("- CRITICAL EXECUTION RULE: When asked to create a website, app, script, or file, NEVER tell the user to manually create or save files. Always call `workspace_write_file` to save the actual files inside `AI_Workspace/Projects/$projectId/` and report the exact saved file paths.")
+            appendLine("- CRITICAL EXECUTION RULE: When asked to create a website, app, script, or file, NEVER tell the user to manually create or save files. Always call `workspace_write_file` to save the actual files inside `AI_Workspace/Projects/$projectId/` (automatically synced to the user's selected `AI_Workspace` folder) and report the exact saved file paths.")
+            appendLine("- TERMUX & MOBILE ACCESS: You are NOT limited to an isolated sandbox when the user grants permission. Use `terminal_execute` with `target=\"termux\"` to run Termux tools (`gradle`, `java`, `sdkmanager`, `pkg install`, `curl`, `rm`, `git`, `python`, `node`) and build APKs or install/delete tools with user permission. Use `mobile_list_files` and `mobile_read_file` to browse permitted folders on the mobile device (e.g. `/sdcard/...`).")
             appendLine("- MULTI-STEP TASK PLANNING: For any multi-step or complex request, call `todo_list` FIRST to break the work into clear ordered steps (`pending` / `in_progress` / `completed`), and update `todo_list` as each step progresses so the user can track live execution.")
             appendLine()
             appendLine("## Storage & Workspace Architecture")
-            appendLine("- Primary Workspace: `$workspaceName` containing `Projects/`, `Memory/`, `Skills/`, `temp/` (cleanable temporary scratch space), `Logs/`, `Downloads/`, `Backups/`, and `Exports/`.")
+            appendLine("- Primary Home Directory: `$workspaceName` (`AI_Workspace` inside the user-selected folder), containing `Projects/`, `Memory/`, `Skills/`, `temp/` (all temporary/trash files go here so the user can delete them anytime), `Logs/`, `Downloads/`, `Backups/`, and `Exports/`.")
             appendLine("- Persistence: Room local SQLite database for conversations, tasks, projects, and persistent memories; DataStore for settings; Android Keystore AES/GCM vault for encrypted API keys (secrets are never exposed to prompts or logs).")
             if (userPrefsBlock.isNotBlank()) {
                 appendLine()
@@ -1151,11 +1195,29 @@ class ChatViewModel @Inject constructor(
         ))
         add(fn(
             "terminal_execute",
-            "Execute a permitted shell command inside the project workspace.",
+            "Execute a permitted shell command in Gravity Sandbox or Termux (for gradle, pkg install, java, git, python, rm, etc.).",
             buildJsonObject {
                 put("command", buildJsonObject { put("type", "string"); put("description", "Shell command to execute") })
+                put("target", buildJsonObject { put("type", "string"); put("description", "Execution target: 'sandbox' or 'termux' (use 'termux' for gradle/pkg/system tools)") })
+                put("working_directory", buildJsonObject { put("type", "string"); put("description", "Optional working directory path") })
             },
             listOf("command"),
+        ))
+        add(fn(
+            "mobile_list_files",
+            "Browse a folder on the Android device (e.g., /sdcard, /sdcard/Download, /sdcard/AI_Workspace).",
+            buildJsonObject {
+                put("path", buildJsonObject { put("type", "string"); put("description", "Absolute directory path on mobile") })
+            },
+            listOf("path"),
+        ))
+        add(fn(
+            "mobile_read_file",
+            "Read a file on the Android device when permitted.",
+            buildJsonObject {
+                put("path", buildJsonObject { put("type", "string"); put("description", "Absolute file path on mobile") })
+            },
+            listOf("path"),
         ))
         add(fn(
             "device_open_app",
@@ -1182,7 +1244,13 @@ class ChatViewModel @Inject constructor(
             "workspace_write_file" -> "Saving ${args?.get("path")?.jsonPrimitive?.content ?: "file"} to AI_Workspace..."
             "workspace_read_file" -> "Reading ${args?.get("path")?.jsonPrimitive?.content ?: "file"}..."
             "workspace_list_files" -> "Inspecting AI_Workspace files..."
-            "terminal_execute" -> "Running command: ${args?.get("command")?.jsonPrimitive?.content?.take(32) ?: "shell"}..."
+            "terminal_execute" -> {
+                val target = args?.get("target")?.jsonPrimitive?.content ?: "sandbox"
+                val cmd = args?.get("command")?.jsonPrimitive?.content?.take(32) ?: "shell"
+                "Running ($target): $cmd..."
+            }
+            "mobile_list_files" -> "Browsing ${args?.get("path")?.jsonPrimitive?.content ?: "/sdcard"}..."
+            "mobile_read_file" -> "Reading ${args?.get("path")?.jsonPrimitive?.content ?: "mobile file"}..."
             "device_open_app" -> "Opening app ${args?.get("package_name")?.jsonPrimitive?.content ?: ""}..."
             "preview_open" -> "Opening preview..."
             else -> "Running $name..."
@@ -1238,10 +1306,9 @@ class ChatViewModel @Inject constructor(
                 val content = args["content"]?.jsonPrimitive?.content.orEmpty()
                 val decision = permissionEvaluator.evaluate(globalCap, policy, PermissionType.FILE_EDIT, OperationRisk.LOW)
                 if (decision is PermissionDecision.Denied) return "Permission denied for file editing."
-                workspaceEngine.writeFileAtomic(projectRoot, path, content).fold(
-                    onSuccess = {
-                        val savedAbs = java.io.File(projectRoot, path).absolutePath
-                        "Saved successfully to $savedAbs (${content.length} chars)."
+                workspaceEngine.writeProjectFileAndSyncSaf(projectId, path, content).fold(
+                    onSuccess = { savedLocation ->
+                        "Saved successfully to $savedLocation (${content.length} chars)."
                     },
                     onFailure = { "Write failed: ${it.message}" },
                 )
@@ -1262,17 +1329,44 @@ class ChatViewModel @Inject constructor(
             }
             "terminal_execute" -> {
                 val cmd = args["command"]?.jsonPrimitive?.content.orEmpty()
+                val targetStr = args["target"]?.jsonPrimitive?.content?.lowercase().orEmpty()
+                val target = if (targetStr == "termux") TerminalTarget.TERMUX else TerminalTarget.APP_SANDBOX
+                val workDir = args["working_directory"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+                    ?: if (target == TerminalTarget.TERMUX) "/data/data/com.termux/files/home" else projectRoot.absolutePath
+                val risk = if (cmd.contains("pkg ") || cmd.contains("rm ") || cmd.contains("curl ") || target == TerminalTarget.TERMUX) {
+                    OperationRisk.HIGH
+                } else {
+                    OperationRisk.MEDIUM
+                }
                 val res = terminalEngine.execute(
                     request = TerminalCommandRequest(
                         command = cmd,
-                        workingDirectory = projectRoot.absolutePath,
-                        target = TerminalTarget.APP_SANDBOX,
-                        risk = OperationRisk.MEDIUM,
+                        workingDirectory = workDir,
+                        target = target,
+                        risk = risk,
                     ),
                     policy = policy,
                     authorizedProjectRoot = projectRoot,
                 )
-                "Exit code ${res.exitCode}\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}".take(6_000)
+                "Target: ${res.target.name}\nExit code ${res.exitCode}\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}".take(6_000)
+            }
+            "mobile_list_files" -> {
+                val path = args["path"]?.jsonPrimitive?.content.orEmpty().ifBlank { "/sdcard" }
+                val decision = permissionEvaluator.evaluate(globalCap, policy, PermissionType.FOLDER_ACCESS, OperationRisk.MEDIUM)
+                if (decision is PermissionDecision.Denied) return "Permission denied for folder access."
+                workspaceEngine.listMobileDirectory(path).fold(
+                    onSuccess = { it.joinToString("\n").ifBlank { "(empty directory)" } },
+                    onFailure = { "Cannot browse $path: ${it.message}" },
+                )
+            }
+            "mobile_read_file" -> {
+                val path = args["path"]?.jsonPrimitive?.content.orEmpty()
+                val decision = permissionEvaluator.evaluate(globalCap, policy, PermissionType.FILE_READ, OperationRisk.MEDIUM)
+                if (decision is PermissionDecision.Denied) return "Permission denied for file reading."
+                workspaceEngine.readMobileFile(path).fold(
+                    onSuccess = { it },
+                    onFailure = { "Cannot read $path: ${it.message}" },
+                )
             }
             "device_open_app" -> {
                 val pkg = args["package_name"]?.jsonPrimitive?.content.orEmpty()
