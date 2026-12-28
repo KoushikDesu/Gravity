@@ -1,6 +1,6 @@
 {
-  "tag_name": "v1.0.12",
-  "body": "Gravity v1.0.12-debug: Real AI_Workspace SAF folder sync, Termux & mobile folder tools, clean chat + full Agent Activity logs & Tasks tab, fixed null/empty tool responses, and updated Hermes model fallbacks.",
+  "tag_name": "v1.0.13",
+  "body": "Gravity v1.0.13-debug: Inline chat approval card (Allow once, Allow session, Decline) and selection-triggered Ask Gravity floating pill.",
   "html_url": "https://github.com/KoushikDesu/Gravity/blob/main/README.md",
   "assets": [
     {

@@ -56,6 +56,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -67,10 +68,14 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -111,6 +116,7 @@ fun MainChatScreen(
     onResumeTask: () -> Unit,
     onStopTask: () -> Unit,
     onContinueTask: () -> Unit = {},
+    onResolveApproval: (ApprovalChoice) -> Unit = {},
     onStartVoiceInput: () -> Unit = {},
     onStopVoiceInput: () -> Unit = {},
     onCancelVoiceInput: () -> Unit = {},
@@ -122,6 +128,36 @@ fun MainChatScreen(
     val clipboard = LocalClipboardManager.current
     var composerText by remember { mutableStateOf("") }
     var quotedText by remember { mutableStateOf<String?>(null) }
+    var activeSelectionCopy by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val parentToolbar = LocalTextToolbar.current
+    val selectionAwareToolbar = remember(parentToolbar) {
+        object : TextToolbar {
+            override val status: TextToolbarStatus
+                get() = parentToolbar.status
+
+            override fun showMenu(
+                rect: Rect,
+                onCopyRequested: (() -> Unit)?,
+                onPasteRequested: (() -> Unit)?,
+                onCutRequested: (() -> Unit)?,
+                onSelectAllRequested: (() -> Unit)?,
+            ) {
+                activeSelectionCopy = onCopyRequested
+                parentToolbar.showMenu(
+                    rect = rect,
+                    onCopyRequested = onCopyRequested,
+                    onPasteRequested = onPasteRequested,
+                    onCutRequested = onCutRequested,
+                    onSelectAllRequested = onSelectAllRequested,
+                )
+            }
+
+            override fun hide() {
+                activeSelectionCopy = null
+                parentToolbar.hide()
+            }
+        }
+    }
 
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
@@ -231,20 +267,8 @@ fun MainChatScreen(
                     items(uiState.messages, key = { it.id }) { msg ->
                         ChatMessageItem(
                             message = msg,
+                            selectionToolbar = selectionAwareToolbar,
                             onRegenerate = { onSendMessage(msg.content) },
-                            onQuoteMessage = { fullContent ->
-                                val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                val snippet = if (clip.isNotBlank() && fullContent.contains(clip)) {
-                                    clip
-                                } else {
-                                    fullContent.lineSequence()
-                                        .map { it.trim() }
-                                        .firstOrNull { it.isNotBlank() }
-                                        ?.take(220)
-                                        ?: fullContent.take(220)
-                                }
-                                quotedText = snippet
-                            },
                             onOpenActivity = onOpenActivityDetails,
                         )
                     }
@@ -309,6 +333,99 @@ fun MainChatScreen(
                                 tint = colors.onSurface,
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        // Floating Ask Gravity pill — only visible while user is selecting text in a response
+        activeSelectionCopy?.let { copySelection ->
+            Surface(
+                modifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                    .align(Alignment.CenterHorizontally),
+                shape = CircleShape,
+                color = colors.electricBlue,
+                onClick = {
+                    copySelection()
+                    val selected = clipboard.getText()?.text?.trim().orEmpty()
+                    if (selected.isNotBlank()) {
+                        quotedText = selected
+                    }
+                    selectionAwareToolbar.hide()
+                },
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.FormatQuote,
+                        contentDescription = "Ask Gravity",
+                        tint = colors.absoluteBlack,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Ask Gravity about selection",
+                        style = GravityTypography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = colors.absoluteBlack,
+                    )
+                }
+            }
+        }
+
+        // Inline Approval Card (Antigravity-style: Allow once | Allow for session | Decline)
+        uiState.pendingToolApproval?.let { approval ->
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                shape = GravityShapes.lg,
+                color = colors.surfaceElevated,
+                border = BorderStroke(1.dp, colors.electricBlue),
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Approval required • ${approval.title}",
+                            style = GravityTypography.labelLarge,
+                            color = colors.electricBlue,
+                        )
+                        GravityBadge(text = approval.risk.name, color = colors.warning)
+                    }
+                    Text(
+                        text = approval.summary,
+                        style = GravityTypography.monoSmall,
+                        color = colors.onSurface,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        GravityButton(
+                            text = "Allow once",
+                            onClick = { onResolveApproval(ApprovalChoice.ALLOW_ONCE) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        GravityButton(
+                            text = "Allow session",
+                            isPrimary = false,
+                            onClick = { onResolveApproval(ApprovalChoice.ALLOW_SESSION) },
+                            modifier = Modifier.weight(1f),
+                        )
+                        GravityButton(
+                            text = "Decline",
+                            isDestructive = true,
+                            onClick = { onResolveApproval(ApprovalChoice.DECLINE) },
+                            modifier = Modifier.weight(0.9f),
+                        )
                     }
                 }
             }
@@ -567,8 +684,8 @@ fun MainChatScreen(
 @Composable
 private fun ChatMessageItem(
     message: Message,
+    selectionToolbar: TextToolbar,
     onRegenerate: () -> Unit,
-    onQuoteMessage: (String) -> Unit,
     onOpenActivity: () -> Unit,
 ) {
     val colors = GravityTheme.colors
@@ -611,8 +728,10 @@ private fun ChatMessageItem(
             }
 
             GravityCard {
-                SelectionContainer {
-                    FormattedAssistantContent(text = message.content)
+                CompositionLocalProvider(LocalTextToolbar provides selectionToolbar) {
+                    SelectionContainer {
+                        FormattedAssistantContent(text = message.content)
+                    }
                 }
             }
 
@@ -624,14 +743,6 @@ private fun ChatMessageItem(
                 ) {
                     Icon(Icons.Default.ContentCopy, null, tint = colors.textMuted, modifier = Modifier.size(14.dp))
                     Text("Copy", style = GravityTypography.bodySmall, color = colors.textSecondary)
-                }
-                Row(
-                    modifier = Modifier.clickable { onQuoteMessage(message.content) },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(Icons.Default.FormatQuote, null, tint = colors.electricBlue, modifier = Modifier.size(14.dp))
-                    Text("Quote & Ask", style = GravityTypography.bodySmall, color = colors.electricBlue)
                 }
                 Row(
                     modifier = Modifier.clickable(onClick = onRegenerate),

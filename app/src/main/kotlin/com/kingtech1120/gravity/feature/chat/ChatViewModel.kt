@@ -98,6 +98,18 @@ data class ChatUiState(
     val todoItems: List<TodoItem> = emptyList(),
     val canContinueTask: Boolean = false,
     val interruptionReason: String? = null,
+    val pendingToolApproval: PendingToolApproval? = null,
+)
+
+enum class ApprovalChoice { ALLOW_ONCE, ALLOW_SESSION, DECLINE }
+
+data class PendingToolApproval(
+    val id: String,
+    val toolName: String,
+    val title: String,
+    val summary: String,
+    val permissionType: PermissionType,
+    val risk: OperationRisk,
 )
 
 private data class TaskCheckpoint(
@@ -141,6 +153,9 @@ class ChatViewModel @Inject constructor(
     private val liveStatusLabel = MutableStateFlow<String?>(null)
     private val conversationTodos = MutableStateFlow<Map<String, List<TodoItem>>>(emptyMap())
     private val interruptedCheckpoints = MutableStateFlow<Map<String, TaskCheckpoint>>(emptyMap())
+    private val pendingToolApproval = MutableStateFlow<PendingToolApproval?>(null)
+    private val sessionApprovedPermissions = mutableMapOf<String, MutableSet<PermissionType>>()
+    private var pendingApprovalDeferred: kotlinx.coroutines.CompletableDeferred<ApprovalChoice>? = null
     private var pendingNewChatModel: String? = null
     @Volatile
     private var isTaskPaused: Boolean = false
@@ -192,6 +207,7 @@ class ChatViewModel @Inject constructor(
         liveStatusLabel,
         conversationTodos,
         interruptedCheckpoints,
+        pendingToolApproval,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val conversations = values[0] as List<Conversation>
@@ -217,6 +233,7 @@ class ChatViewModel @Inject constructor(
         val todosMap = values[14] as Map<String, List<TodoItem>>
         @Suppress("UNCHECKED_CAST")
         val checkpointsMap = values[15] as Map<String, TaskCheckpoint>
+        val approval = values[16] as PendingToolApproval?
 
         val effectiveId = selectedId
         val activeTodos = if (effectiveId != null) todosMap[effectiveId].orEmpty() else emptyList()
@@ -259,6 +276,7 @@ class ChatViewModel @Inject constructor(
             todoItems = activeTodos,
             canContinueTask = checkpoint != null && !generating,
             interruptionReason = checkpoint?.reason,
+            pendingToolApproval = approval,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -619,6 +637,55 @@ class ChatViewModel @Inject constructor(
                     isGenerating.value = false
                     activeTask.value = null
                 }
+            }
+        }
+    }
+
+    fun resolvePendingToolApproval(choice: ApprovalChoice) {
+        val current = pendingToolApproval.value
+        val convId = activeConversationId.value
+        if (choice == ApprovalChoice.ALLOW_SESSION && current != null && convId != null) {
+            sessionApprovedPermissions.getOrPut(convId) { mutableSetOf() }.add(current.permissionType)
+        }
+        pendingToolApproval.value = null
+        pendingApprovalDeferred?.complete(choice)
+        pendingApprovalDeferred = null
+    }
+
+    private suspend fun requestOrCheckApproval(
+        convId: String,
+        globalCap: com.kingtech1120.gravity.core.model.AutonomyMode,
+        policy: PermissionPolicy,
+        permissionType: PermissionType,
+        risk: OperationRisk,
+        toolName: String,
+        title: String,
+        summary: String,
+    ): Boolean {
+        if (sessionApprovedPermissions[convId]?.contains(permissionType) == true) return true
+        return when (val decision = permissionEvaluator.evaluate(globalCap, policy, permissionType, risk)) {
+            is PermissionDecision.Allowed -> true
+            is PermissionDecision.Denied -> false
+            is PermissionDecision.RequiresApproval -> {
+                val reqId = UUID.randomUUID().toString()
+                val deferred = kotlinx.coroutines.CompletableDeferred<ApprovalChoice>()
+                pendingApprovalDeferred = deferred
+                pendingToolApproval.value = PendingToolApproval(
+                    id = reqId,
+                    toolName = toolName,
+                    title = title,
+                    summary = "$summary\n(${decision.reason})",
+                    permissionType = permissionType,
+                    risk = risk,
+                )
+                liveStatusLabel.value = "Waiting for approval: $title"
+                val choice = try {
+                    deferred.await()
+                } finally {
+                    pendingToolApproval.value = null
+                    pendingApprovalDeferred = null
+                }
+                choice == ApprovalChoice.ALLOW_ONCE || choice == ApprovalChoice.ALLOW_SESSION
             }
         }
     }
@@ -1338,6 +1405,20 @@ class ChatViewModel @Inject constructor(
                 } else {
                     OperationRisk.MEDIUM
                 }
+                val approved = requestOrCheckApproval(
+                    convId = convId,
+                    globalCap = globalCap,
+                    policy = policy,
+                    permissionType = PermissionType.TERMINAL_COMMAND,
+                    risk = risk,
+                    toolName = "terminal_execute",
+                    title = "Run ${target.name.lowercase()} command",
+                    summary = cmd.take(180),
+                )
+                if (!approved) return "User declined terminal command execution."
+                val approvedPolicy = policy.copy(
+                    toolScopes = policy.toolScopes + (PermissionType.TERMINAL_COMMAND to PermissionScope.ALLOW_PROJECT),
+                )
                 val res = terminalEngine.execute(
                     request = TerminalCommandRequest(
                         command = cmd,
@@ -1345,15 +1426,24 @@ class ChatViewModel @Inject constructor(
                         target = target,
                         risk = risk,
                     ),
-                    policy = policy,
+                    policy = approvedPolicy,
                     authorizedProjectRoot = projectRoot,
                 )
                 "Target: ${res.target.name}\nExit code ${res.exitCode}\nSTDOUT:\n${res.stdout}\nSTDERR:\n${res.stderr}".take(6_000)
             }
             "mobile_list_files" -> {
                 val path = args["path"]?.jsonPrimitive?.content.orEmpty().ifBlank { "/sdcard" }
-                val decision = permissionEvaluator.evaluate(globalCap, policy, PermissionType.FOLDER_ACCESS, OperationRisk.MEDIUM)
-                if (decision is PermissionDecision.Denied) return "Permission denied for folder access."
+                val approved = requestOrCheckApproval(
+                    convId = convId,
+                    globalCap = globalCap,
+                    policy = policy,
+                    permissionType = PermissionType.FOLDER_ACCESS,
+                    risk = OperationRisk.MEDIUM,
+                    toolName = "mobile_list_files",
+                    title = "Browse mobile folder",
+                    summary = path,
+                )
+                if (!approved) return "User declined folder access for $path."
                 workspaceEngine.listMobileDirectory(path).fold(
                     onSuccess = { it.joinToString("\n").ifBlank { "(empty directory)" } },
                     onFailure = { "Cannot browse $path: ${it.message}" },
@@ -1361,8 +1451,17 @@ class ChatViewModel @Inject constructor(
             }
             "mobile_read_file" -> {
                 val path = args["path"]?.jsonPrimitive?.content.orEmpty()
-                val decision = permissionEvaluator.evaluate(globalCap, policy, PermissionType.FILE_READ, OperationRisk.MEDIUM)
-                if (decision is PermissionDecision.Denied) return "Permission denied for file reading."
+                val approved = requestOrCheckApproval(
+                    convId = convId,
+                    globalCap = globalCap,
+                    policy = policy,
+                    permissionType = PermissionType.FILE_READ,
+                    risk = OperationRisk.MEDIUM,
+                    toolName = "mobile_read_file",
+                    title = "Read mobile file",
+                    summary = path,
+                )
+                if (!approved) return "User declined file reading for $path."
                 workspaceEngine.readMobileFile(path).fold(
                     onSuccess = { it },
                     onFailure = { "Cannot read $path: ${it.message}" },
