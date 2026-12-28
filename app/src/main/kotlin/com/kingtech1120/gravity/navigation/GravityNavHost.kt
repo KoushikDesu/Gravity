@@ -140,6 +140,7 @@ fun GravityNavHost() {
                     onPauseTask = chatViewModel::pauseActiveTask,
                     onResumeTask = chatViewModel::resumeActiveTask,
                     onStopTask = chatViewModel::stopActiveTask,
+                    onContinueTask = chatViewModel::continueInterruptedTask,
                     onStartVoiceInput = chatViewModel::startVoiceListening,
                     onStopVoiceInput = chatViewModel::stopVoiceListening,
                     onCancelVoiceInput = chatViewModel::cancelVoiceSession,

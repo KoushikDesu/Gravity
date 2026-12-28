@@ -26,8 +26,10 @@ import com.kingtech1120.gravity.device.GravityPreviewManager
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -54,6 +56,7 @@ import com.kingtech1120.gravity.core.model.PermissionScope
 import com.kingtech1120.gravity.core.model.ProjectPrivacyMode
 import com.kingtech1120.gravity.core.model.TaskType
 import com.kingtech1120.gravity.core.model.ThinkingStep
+import com.kingtech1120.gravity.core.model.TodoItem
 import com.kingtech1120.gravity.core.model.VoicePrivacyPolicy
 import com.kingtech1120.gravity.core.model.VoiceSessionState
 import com.kingtech1120.gravity.core.model.VoiceSessionStatus
@@ -92,6 +95,18 @@ data class ChatUiState(
     val activeChatModelLabel: String = "Auto",
     val availableQuickModels: List<String> = emptyList(),
     val liveStatusLabel: String? = null,
+    val todoItems: List<TodoItem> = emptyList(),
+    val canContinueTask: Boolean = false,
+    val interruptionReason: String? = null,
+)
+
+private data class TaskCheckpoint(
+    val conversationId: String,
+    val projectId: String,
+    val objective: String,
+    val loopMessages: List<JsonObject>,
+    val steps: List<ThinkingStep>,
+    val reason: String,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -124,7 +139,11 @@ class ChatViewModel @Inject constructor(
     private val activityLog = MutableStateFlow<List<AgentEvent>>(emptyList())
     private val chatPinnedModels = MutableStateFlow<Map<String, String>>(emptyMap())
     private val liveStatusLabel = MutableStateFlow<String?>(null)
+    private val conversationTodos = MutableStateFlow<Map<String, List<TodoItem>>>(emptyMap())
+    private val interruptedCheckpoints = MutableStateFlow<Map<String, TaskCheckpoint>>(emptyMap())
     private var pendingNewChatModel: String? = null
+    @Volatile
+    private var isTaskPaused: Boolean = false
     private val toolJson = Json { ignoreUnknownKeys = true }
 
     private var activeSession: AgentSession? = null
@@ -171,6 +190,8 @@ class ChatViewModel @Inject constructor(
         providerRepository.observeModels(),
         chatPinnedModels,
         liveStatusLabel,
+        conversationTodos,
+        interruptedCheckpoints,
     ) { values ->
         @Suppress("UNCHECKED_CAST")
         val conversations = values[0] as List<Conversation>
@@ -192,8 +213,14 @@ class ChatViewModel @Inject constructor(
         @Suppress("UNCHECKED_CAST")
         val pinnedMap = values[12] as Map<String, String>
         val liveStatus = values[13] as String?
+        @Suppress("UNCHECKED_CAST")
+        val todosMap = values[14] as Map<String, List<TodoItem>>
+        @Suppress("UNCHECKED_CAST")
+        val checkpointsMap = values[15] as Map<String, TaskCheckpoint>
 
         val effectiveId = selectedId
+        val activeTodos = if (effectiveId != null) todosMap[effectiveId].orEmpty() else emptyList()
+        val checkpoint = if (effectiveId != null) checkpointsMap[effectiveId] else null
         val title = conversations.firstOrNull { it.id == effectiveId }?.title ?: "New chat"
         val combinedMessages = if (liveStreaming != null && liveStreaming.conversationId == effectiveId) {
             persistedMessages + liveStreaming
@@ -229,6 +256,9 @@ class ChatViewModel @Inject constructor(
             activeChatModelLabel = activeModel?.substringAfterLast("/") ?: "Auto",
             availableQuickModels = quickModels,
             liveStatusLabel = liveStatus,
+            todoItems = activeTodos,
+            canContinueTask = checkpoint != null && !generating,
+            interruptionReason = checkpoint?.reason,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -385,6 +415,10 @@ class ChatViewModel @Inject constructor(
             var finalStatusBadge = "Streaming"
             val startedMs = System.currentTimeMillis()
 
+            // Clear previous checkpoint on fresh prompt
+            interruptedCheckpoints.value = interruptedCheckpoints.value - convId
+            isTaskPaused = false
+
             // Route via MultiProviderGateway when direct provider accounts are configured
             if (routeDecision != null) {
                 val taskId = "route-${UUID.randomUUID()}"
@@ -415,154 +449,29 @@ class ChatViewModel @Inject constructor(
                     ),
                 )
 
-                activeTask.value = AgentTask(
-                    id = taskId,
-                    conversationId = convId,
-                    projectId = activeProjectId,
-                    objective = text,
-                    currentStepIndex = 1,
-                    totalSteps = 2,
-                    status = AgentTaskStatus.EXECUTING,
-                    modelName = routeDecision.model.displayName,
-                    providerName = routeDecision.provider.name,
-                    tokenCount = assembled.estimatedTokens,
-                    steps = steps.toList(),
-                )
-
-                sessionJob?.cancel()
-                sessionJob = launch {
-                    try {
-                        val toolSchemas = buildGravityToolSchemas()
-                        val loopMessages = assembled.messages.map { (role, msgContent) ->
-                            buildJsonObject {
-                                put("role", role)
-                                put("content", msgContent)
-                            }
-                        }.toMutableList()
-
-                        val maxIters = prefs.agentMaxIterations.coerceIn(1, 8)
-                        liveStatusLabel.value = "Thinking with ${routeDecision.model.displayName}..."
-
-                        for (iter in 1..maxIters) {
-                            when (val outcome = multiProviderGateway.chatTurnWithTools(
-                                candidates = candidates,
-                                messages = loopMessages,
-                                tools = toolSchemas,
-                            )) {
-                                is ToolTurnOutcome.Failure -> {
-                                    outcome.fallbackEvents.forEach { fb ->
-                                        val fbEvent = AgentEvent.ModelFallback(
-                                            taskId = taskId,
-                                            fromModel = fb.fromModel,
-                                            toModel = fb.toModel,
-                                            reason = fb.reason,
-                                            timestampEpochMs = System.currentTimeMillis(),
-                                        )
-                                        activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
-                                        steps.add(ThinkingStep(UUID.randomUUID().toString(), "Fallback: ${fb.fromModel} -> ${fb.toModel} (${fb.reason})", status = AgentTaskStatus.RUNNING))
-                                    }
-                                    buffer.clear()
-                                    buffer.append(outcome.error.message)
-                                    finalStatusBadge = "Error"
-                                    steps.add(ThinkingStep(UUID.randomUUID().toString(), outcome.error.message, status = AgentTaskStatus.FAILED))
-                                    break
-                                }
-                                is ToolTurnOutcome.Success -> {
-                                    outcome.fallbackEvents.forEach { fb ->
-                                        val fbEvent = AgentEvent.ModelFallback(
-                                            taskId = taskId,
-                                            fromModel = fb.fromModel,
-                                            toModel = fb.toModel,
-                                            reason = fb.reason,
-                                            timestampEpochMs = System.currentTimeMillis(),
-                                        )
-                                        activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
-                                        steps.add(ThinkingStep(UUID.randomUUID().toString(), "Fallback: ${fb.fromModel} -> ${fb.toModel} (${fb.reason})", status = AgentTaskStatus.RUNNING))
-                                    }
-                                    finalStatusBadge = outcome.modelId
-                                    chatPinnedModels.value = chatPinnedModels.value.toMutableMap().apply {
-                                        put(convId, outcome.modelId)
-                                    }
-
-                                    if (outcome.toolCalls.isEmpty()) {
-                                        buffer.clear()
-                                        buffer.append(outcome.content)
-                                        steps.add(ThinkingStep(UUID.randomUUID().toString(), "Completed via ${outcome.modelId}", status = AgentTaskStatus.COMPLETED))
-                                        break
-                                    }
-
-                                    // Append assistant tool_calls message
-                                    loopMessages += buildJsonObject {
-                                        put("role", "assistant")
-                                        put("content", outcome.content)
-                                        put("tool_calls", buildJsonArray {
-                                            outcome.toolCalls.forEach { tc ->
-                                                add(buildJsonObject {
-                                                    put("id", tc.id)
-                                                    put("type", "function")
-                                                    put("function", buildJsonObject {
-                                                        put("name", tc.name)
-                                                        put("arguments", tc.argumentsJson)
-                                                    })
-                                                })
-                                            }
-                                        })
-                                    }
-
-                                    // Execute each tool call via PermissionEvaluator + real Workspace/Terminal/Device engines
-                                    for (tc in outcome.toolCalls) {
-                                        liveStatusLabel.value = describeToolExecution(tc.name, tc.argumentsJson)
-                                        steps.add(ThinkingStep(UUID.randomUUID().toString(), liveStatusLabel.value ?: "Running ${tc.name}", status = AgentTaskStatus.EXECUTING))
-                                        val toolResult = executeGravityToolCall(
-                                            call = tc,
-                                            projectId = activeProjectId,
-                                            policy = policy,
-                                            globalCap = prefs.globalAutonomyCap,
-                                        )
-                                        loopMessages += buildJsonObject {
-                                            put("role", "tool")
-                                            put("tool_call_id", tc.id)
-                                            put("content", toolResult)
-                                        }
-                                    }
-                                    liveStatusLabel.value = "Synthesizing response..."
-                                }
-                            }
-                        }
-
-                        val finalContent = buffer.toString().ifBlank { "No response received." }
-                        val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
-                        streamingMessage.value = null
-                        liveStatusLabel.value = null
-                        conversationRepository.addMessage(
-                            Message(
-                                id = assistantMsgId,
-                                conversationId = convId,
-                                role = MessageRole.ASSISTANT,
-                                content = finalContent,
-                                timestampEpochMs = System.currentTimeMillis(),
-                                elapsedLabel = String.format("%.1fs", elapsedSec),
-                                statusBadge = finalStatusBadge,
-                                thinkingSteps = steps.toList(),
-                            ),
-                        )
-                        if (prefs.autoMemoryCreation) {
-                            maybeExtractHermesMemory(
-                                userPrompt = text,
-                                projectId = activeProjectId,
-                                privacyMode = policy.privacyMode,
-                            )
-                        }
-                        if (liveAutoConverse) {
-                            speakMessage(finalContent)
-                        }
-                    } finally {
-                        streamingMessage.value = null
-                        liveStatusLabel.value = null
-                        isGenerating.value = false
-                        activeTask.value = null
+                val loopMessages = assembled.messages.map { (role, msgContent) ->
+                    buildJsonObject {
+                        put("role", role)
+                        put("content", msgContent)
                     }
-                }
+                }.toMutableList()
+
+                runMultiStepToolLoop(
+                    convId = convId,
+                    activeProjectId = activeProjectId,
+                    objective = text,
+                    taskId = taskId,
+                    assistantMsgId = assistantMsgId,
+                    startedMs = startedMs,
+                    candidates = candidates,
+                    initialModelName = routeDecision.model.displayName,
+                    initialProviderName = routeDecision.provider.name,
+                    estimatedTokens = assembled.estimatedTokens,
+                    loopMessages = loopMessages,
+                    steps = steps,
+                    policy = policy,
+                    prefs = prefs,
+                )
                 return@launch
             }
 
@@ -727,16 +636,312 @@ class ChatViewModel @Inject constructor(
     }
 
     fun pauseActiveTask() {
+        isTaskPaused = true
         viewModelScope.launch {
             activeSession?.pause()
             activeTask.value = activeTask.value?.copy(status = AgentTaskStatus.PAUSED)
+            liveStatusLabel.value = "Paused by user"
         }
     }
 
     fun resumeActiveTask() {
+        isTaskPaused = false
         viewModelScope.launch {
             activeSession?.resume()
-            activeTask.value = activeTask.value?.copy(status = AgentTaskStatus.RUNNING)
+            activeTask.value = activeTask.value?.copy(status = AgentTaskStatus.EXECUTING)
+            liveStatusLabel.value = "Resuming execution..."
+        }
+    }
+
+    fun continueInterruptedTask() {
+        val convId = activeConversationId.value ?: return
+        val checkpoint = interruptedCheckpoints.value[convId] ?: return
+        if (isGenerating.value) return
+
+        viewModelScope.launch {
+            val prefs = preferencesDataSource.preferences.first()
+            val policy = permissionRepository.observePolicy(checkpoint.projectId).first()
+            val providers = providerRepository.observeProviders().first()
+            val savedModels = providerRepository.observeModels().first()
+            val customDescriptors = savedModels.map { m ->
+                val p = providers.firstOrNull { it.id == m.providerId }
+                com.kingtech1120.gravity.core.model.ModelDescriptor(
+                    id = m.displayName.ifBlank { m.id.substringAfter("::") },
+                    providerId = m.providerId,
+                    providerKind = p?.providerKind ?: com.kingtech1120.gravity.core.model.ProviderKind.OPENAI_COMPATIBLE,
+                    displayName = m.displayName,
+                    capabilities = com.kingtech1120.gravity.core.model.ModelCapabilities(
+                        supportsTools = m.supportsTools,
+                        supportsVision = m.supportsVision,
+                        isFastLowCost = m.priorityOrder > 0,
+                    ),
+                    priorityOrder = m.priorityOrder,
+                    health = m.health,
+                )
+            }
+            val pinned = chatPinnedModels.value[convId]
+            val routingConfig = prefs.toModelRoutingConfig().let {
+                if (!pinned.isNullOrBlank()) it.copy(manualOverrideModelId = pinned) else it
+            }
+            val routeDecision = modelRouter.route(
+                context = ModelExecutionContext(
+                    taskType = inferTaskType(checkpoint.objective),
+                    privacyMode = policy.privacyMode,
+                    estimatedInputTokens = 2_000,
+                ),
+                routingConfig = routingConfig,
+                providers = providers,
+                customDescriptors = customDescriptors,
+            ) ?: return@launch
+
+            interruptedCheckpoints.value = interruptedCheckpoints.value - convId
+            isGenerating.value = true
+            isTaskPaused = false
+
+            val todos = conversationTodos.value[convId].orEmpty()
+            val todoSummary = if (todos.isEmpty()) {
+                "Continue from the previous step and finish the task."
+            } else {
+                val done = todos.filter { it.status == "completed" }.joinToString("; ") { it.content }
+                val remaining = todos.filter { it.status == "pending" || it.status == "in_progress" }
+                    .joinToString("; ") { "[${it.id}] ${it.content}" }
+                "Continue executing the remaining tasks.\nCompleted: ${done.ifBlank { "none" }}\nRemaining: ${remaining.ifBlank { "finalize response" }}"
+            }
+
+            val updatedMessages = checkpoint.loopMessages.toMutableList().apply {
+                add(buildJsonObject {
+                    put("role", "user")
+                    put("content", todoSummary)
+                })
+            }
+            val steps = checkpoint.steps.toMutableList().apply {
+                add(ThinkingStep(UUID.randomUUID().toString(), "Continuing from checkpoint...", status = AgentTaskStatus.EXECUTING))
+            }
+
+            runMultiStepToolLoop(
+                convId = convId,
+                activeProjectId = checkpoint.projectId,
+                objective = checkpoint.objective,
+                taskId = "cont-${UUID.randomUUID()}",
+                assistantMsgId = UUID.randomUUID().toString(),
+                startedMs = System.currentTimeMillis(),
+                candidates = listOf(routeDecision.model to routeDecision.provider) + routeDecision.fallbackChain,
+                initialModelName = routeDecision.model.displayName,
+                initialProviderName = routeDecision.provider.name,
+                estimatedTokens = 2_000,
+                loopMessages = updatedMessages,
+                steps = steps,
+                policy = policy,
+                prefs = prefs,
+            )
+        }
+    }
+
+    private fun runMultiStepToolLoop(
+        convId: String,
+        activeProjectId: String,
+        objective: String,
+        taskId: String,
+        assistantMsgId: String,
+        startedMs: Long,
+        candidates: List<Pair<com.kingtech1120.gravity.core.model.ModelDescriptor, com.kingtech1120.gravity.core.model.ProviderConfig>>,
+        initialModelName: String,
+        initialProviderName: String,
+        estimatedTokens: Int,
+        loopMessages: MutableList<JsonObject>,
+        steps: MutableList<ThinkingStep>,
+        policy: PermissionPolicy,
+        prefs: com.kingtech1120.gravity.core.datastore.GravityPreferences,
+    ) {
+        val maxIters = prefs.agentMaxIterations.coerceIn(4, 15)
+        fun syncTaskState(stepIdx: Int, status: AgentTaskStatus, modelName: String = initialModelName) {
+            val todos = conversationTodos.value[convId].orEmpty()
+            val total = maxOf(todos.size, maxIters)
+            activeTask.value = AgentTask(
+                id = taskId,
+                conversationId = convId,
+                projectId = activeProjectId,
+                objective = objective,
+                currentStepIndex = stepIdx.coerceAtLeast(1),
+                totalSteps = total,
+                status = status,
+                modelName = modelName,
+                providerName = initialProviderName,
+                tokenCount = estimatedTokens,
+                steps = steps.toList(),
+            )
+        }
+
+        syncTaskState(1, AgentTaskStatus.EXECUTING)
+        sessionJob?.cancel()
+        sessionJob = viewModelScope.launch {
+            val buffer = StringBuilder()
+            var finalStatusBadge = "Streaming"
+            var interruptedReason: String? = null
+            try {
+                val toolSchemas = buildGravityToolSchemas()
+                liveStatusLabel.value = "Thinking with $initialModelName..."
+
+                for (iter in 1..maxIters) {
+                    while (isTaskPaused) {
+                        kotlinx.coroutines.delay(250)
+                    }
+                    syncTaskState(iter, AgentTaskStatus.EXECUTING)
+                    when (val outcome = multiProviderGateway.chatTurnWithTools(
+                        candidates = candidates,
+                        messages = loopMessages,
+                        tools = toolSchemas,
+                    )) {
+                        is ToolTurnOutcome.Failure -> {
+                            outcome.fallbackEvents.forEach { fb ->
+                                val fbEvent = AgentEvent.ModelFallback(
+                                    taskId = taskId,
+                                    fromModel = fb.fromModel,
+                                    toModel = fb.toModel,
+                                    reason = fb.reason,
+                                    timestampEpochMs = System.currentTimeMillis(),
+                                )
+                                activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
+                                steps.add(ThinkingStep(UUID.randomUUID().toString(), "Fallback: ${fb.fromModel} -> ${fb.toModel} (${fb.reason})", status = AgentTaskStatus.RUNNING))
+                            }
+                            interruptedReason = outcome.error.message
+                            buffer.clear()
+                            buffer.append(outcome.error.message)
+                            finalStatusBadge = "Interrupted"
+                            steps.add(ThinkingStep(UUID.randomUUID().toString(), outcome.error.message, status = AgentTaskStatus.FAILED))
+                            syncTaskState(iter, AgentTaskStatus.FAILED)
+                            break
+                        }
+                        is ToolTurnOutcome.Success -> {
+                            outcome.fallbackEvents.forEach { fb ->
+                                val fbEvent = AgentEvent.ModelFallback(
+                                    taskId = taskId,
+                                    fromModel = fb.fromModel,
+                                    toModel = fb.toModel,
+                                    reason = fb.reason,
+                                    timestampEpochMs = System.currentTimeMillis(),
+                                )
+                                activityLog.value = (listOf(fbEvent) + activityLog.value).take(200)
+                                steps.add(ThinkingStep(UUID.randomUUID().toString(), "Fallback: ${fb.fromModel} -> ${fb.toModel} (${fb.reason})", status = AgentTaskStatus.RUNNING))
+                            }
+                            finalStatusBadge = outcome.modelId
+                            chatPinnedModels.value = chatPinnedModels.value.toMutableMap().apply {
+                                put(convId, outcome.modelId)
+                            }
+
+                            if (outcome.toolCalls.isEmpty()) {
+                                buffer.clear()
+                                buffer.append(outcome.content)
+                                steps.add(ThinkingStep(UUID.randomUUID().toString(), "Completed via ${outcome.modelId}", status = AgentTaskStatus.COMPLETED))
+                                syncTaskState(iter, AgentTaskStatus.COMPLETED, outcome.modelId)
+                                break
+                            }
+
+                            loopMessages += buildJsonObject {
+                                put("role", "assistant")
+                                put("content", outcome.content)
+                                put("tool_calls", buildJsonArray {
+                                    outcome.toolCalls.forEach { tc ->
+                                        add(buildJsonObject {
+                                            put("id", tc.id)
+                                            put("type", "function")
+                                            put("function", buildJsonObject {
+                                                put("name", tc.name)
+                                                put("arguments", tc.argumentsJson)
+                                            })
+                                        })
+                                    }
+                                })
+                            }
+
+                            for (tc in outcome.toolCalls) {
+                                while (isTaskPaused) {
+                                    kotlinx.coroutines.delay(250)
+                                }
+                                val actionLabel = describeToolExecution(tc.name, tc.argumentsJson)
+                                liveStatusLabel.value = actionLabel
+                                steps.add(ThinkingStep(UUID.randomUUID().toString(), actionLabel, status = AgentTaskStatus.EXECUTING))
+                                syncTaskState(iter, AgentTaskStatus.EXECUTING, outcome.modelId)
+
+                                val toolResult = executeGravityToolCall(
+                                    convId = convId,
+                                    call = tc,
+                                    projectId = activeProjectId,
+                                    policy = policy,
+                                    globalCap = prefs.globalAutonomyCap,
+                                )
+                                loopMessages += buildJsonObject {
+                                    put("role", "tool")
+                                    put("tool_call_id", tc.id)
+                                    put("content", toolResult)
+                                }
+                            }
+
+                            val remainingTodos = conversationTodos.value[convId].orEmpty().count {
+                                it.status == "pending" || it.status == "in_progress"
+                            }
+                            if (iter == maxIters) {
+                                interruptedReason = if (remainingTodos > 0) {
+                                    "Step limit ($maxIters) reached with $remainingTodos task(s) remaining."
+                                } else {
+                                    "Step limit ($maxIters) reached mid-execution."
+                                }
+                                finalStatusBadge = "Paused • Continue"
+                                buffer.clear()
+                                buffer.append("Paused at step $maxIters/$maxIters. Tap **Continue** above the composer to resume from this checkpoint.")
+                            } else {
+                                liveStatusLabel.value = "Executing step ${iter + 1}/$maxIters..."
+                            }
+                        }
+                    }
+                }
+
+                if (interruptedReason != null) {
+                    interruptedCheckpoints.value = interruptedCheckpoints.value + (
+                        convId to TaskCheckpoint(
+                            conversationId = convId,
+                            projectId = activeProjectId,
+                            objective = objective,
+                            loopMessages = loopMessages.toList(),
+                            steps = steps.toList(),
+                            reason = interruptedReason,
+                        )
+                    )
+                }
+
+                val finalContent = buffer.toString().ifBlank { "No response received." }
+                val elapsedSec = (System.currentTimeMillis() - startedMs) / 1000.0
+                streamingMessage.value = null
+                liveStatusLabel.value = null
+                conversationRepository.addMessage(
+                    Message(
+                        id = assistantMsgId,
+                        conversationId = convId,
+                        role = MessageRole.ASSISTANT,
+                        content = finalContent,
+                        timestampEpochMs = System.currentTimeMillis(),
+                        elapsedLabel = String.format("%.1fs", elapsedSec),
+                        statusBadge = finalStatusBadge,
+                        thinkingSteps = steps.toList(),
+                    ),
+                )
+                if (prefs.autoMemoryCreation && interruptedReason == null) {
+                    maybeExtractHermesMemory(
+                        userPrompt = objective,
+                        projectId = activeProjectId,
+                        privacyMode = policy.privacyMode,
+                    )
+                }
+                if (liveAutoConverse && interruptedReason == null) {
+                    speakMessage(finalContent)
+                }
+            } finally {
+                streamingMessage.value = null
+                liveStatusLabel.value = null
+                isGenerating.value = false
+                isTaskPaused = false
+                activeTask.value = null
+            }
         }
     }
 
@@ -833,6 +1038,7 @@ class ChatViewModel @Inject constructor(
             appendLine("- Execute authorized commands via Gravity Sandbox, Termux (`RUN_COMMAND`), or configured SSH targets.")
             appendLine("- Manage Git repositories (status, diff, staging, commits via JGit), preview localhost web apps in the hardened Preview Browser, launch installed Android apps, perform user-approved UI automation, use Streamable HTTP MCP tools, and delegate bounded tasks to specialist subagents.")
             appendLine("- CRITICAL EXECUTION RULE: When asked to create a website, app, script, or file, NEVER tell the user to manually create or save files. Always call `workspace_write_file` to save the actual files inside `AI_Workspace/Projects/$projectId/` and report the exact saved file paths.")
+            appendLine("- MULTI-STEP TASK PLANNING: For any multi-step or complex request, call `todo_list` FIRST to break the work into clear ordered steps (`pending` / `in_progress` / `completed`), and update `todo_list` as each step progresses so the user can track live execution.")
             appendLine()
             appendLine("## Storage & Workspace Architecture")
             appendLine("- Primary Workspace: `$workspaceName` containing `Projects/`, `Memory/`, `Skills/`, `temp/` (cleanable temporary scratch space), `Logs/`, `Downloads/`, `Backups/`, and `Exports/`.")
@@ -904,6 +1110,21 @@ class ChatViewModel @Inject constructor(
             })
         }
         add(fn(
+            "todo_list",
+            "Create or update the task checklist for multi-step work. Pass todos to write/merge, or omit to read.",
+            buildJsonObject {
+                put("todos", buildJsonObject {
+                    put("type", "array")
+                    put("description", "List of task objects: {id, content, status: pending|in_progress|completed|cancelled}")
+                })
+                put("merge", buildJsonObject {
+                    put("type", "boolean")
+                    put("description", "True to merge by id, false to replace the list")
+                })
+            },
+            emptyList(),
+        ))
+        add(fn(
             "workspace_write_file",
             "Write or create a file inside the active AI_Workspace project directory.",
             buildJsonObject {
@@ -957,6 +1178,7 @@ class ChatViewModel @Inject constructor(
     private fun describeToolExecution(name: String, argsJson: String): String {
         val args = runCatching { toolJson.parseToJsonElement(argsJson).jsonObject }.getOrNull()
         return when (name) {
+            "todo_list" -> "Updating task checklist..."
             "workspace_write_file" -> "Saving ${args?.get("path")?.jsonPrimitive?.content ?: "file"} to AI_Workspace..."
             "workspace_read_file" -> "Reading ${args?.get("path")?.jsonPrimitive?.content ?: "file"}..."
             "workspace_list_files" -> "Inspecting AI_Workspace files..."
@@ -968,6 +1190,7 @@ class ChatViewModel @Inject constructor(
     }
 
     private suspend fun executeGravityToolCall(
+        convId: String,
         call: AgentToolCall,
         projectId: String,
         policy: PermissionPolicy,
@@ -978,6 +1201,38 @@ class ChatViewModel @Inject constructor(
         val projectRoot = workspaceEngine.getProjectRoot(projectId)
 
         return when (call.name) {
+            "todo_list" -> {
+                val rawArray = args["todos"]?.let { runCatching { it.jsonArray }.getOrNull() }
+                if (rawArray == null) {
+                    val current = conversationTodos.value[convId].orEmpty()
+                    return if (current.isEmpty()) "Todo list is empty." else current.joinToString("\n") { "[${it.status}] ${it.id}: ${it.content}" }
+                }
+                val merge = args["merge"]?.jsonPrimitive?.booleanOrNull ?: false
+                val incoming = rawArray.mapIndexedNotNull { index, el ->
+                    val obj = runCatching { el.jsonObject }.getOrNull() ?: return@mapIndexedNotNull null
+                    val id = obj["id"]?.jsonPrimitive?.content?.trim().takeIf { !it.isNullOrBlank() } ?: "step_${index + 1}"
+                    val content = obj["content"]?.jsonPrimitive?.content?.trim().orEmpty()
+                    val status = obj["status"]?.jsonPrimitive?.content?.trim()?.lowercase()
+                        ?.takeIf { it in setOf("pending", "in_progress", "completed", "cancelled") }
+                        ?: "pending"
+                    if (content.isBlank() && !merge) null else TodoItem(id = id, content = content, status = status)
+                }
+                val updated = if (merge) {
+                    val map = conversationTodos.value[convId].orEmpty().associateBy { it.id }.toMutableMap()
+                    incoming.forEach { item ->
+                        val prev = map[item.id]
+                        map[item.id] = if (prev == null) item else prev.copy(
+                            content = item.content.ifBlank { prev.content },
+                            status = item.status,
+                        )
+                    }
+                    map.values.toList()
+                } else {
+                    incoming
+                }
+                conversationTodos.value = conversationTodos.value + (convId to updated)
+                "Updated todo list (${updated.size} items):\n" + updated.joinToString("\n") { "[${it.status}] ${it.id}: ${it.content}" }
+            }
             "workspace_write_file" -> {
                 val path = args["path"]?.jsonPrimitive?.content.orEmpty()
                 val content = args["content"]?.jsonPrimitive?.content.orEmpty()

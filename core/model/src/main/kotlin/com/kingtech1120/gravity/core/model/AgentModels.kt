@@ -163,6 +163,13 @@ sealed interface AgentError {
 }
 
 @Serializable
+data class TodoItem(
+    val id: String,
+    val content: String,
+    val status: String = "pending", // pending, in_progress, completed, cancelled
+)
+
+@Serializable
 data class AgentTask(
     val id: String,
     val sessionId: String = id,

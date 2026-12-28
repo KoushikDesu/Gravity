@@ -1,6 +1,6 @@
 {
-  "tag_name": "v1.0.10",
-  "body": "Gravity v1.0.10-debug: Complete Hermes static & live model catalog across all 30+ providers, searchable provider/model picker, HTTP 410 model-retired fallback & provider-scoped error reporting.",
+  "tag_name": "v1.0.11",
+  "body": "Gravity v1.0.11-debug: Live expandable Executing & Process bar above composer, Hermes todo_list task checklist for multi-step jobs, and checkpoint + Continue resume on interruptions or step limits.",
   "html_url": "https://github.com/KoushikDesu/Gravity/blob/main/README.md",
   "assets": [
     {

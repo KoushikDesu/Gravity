@@ -17,6 +17,9 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
@@ -32,6 +35,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.ContentCopy
@@ -44,6 +48,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Icon
@@ -105,6 +110,7 @@ fun MainChatScreen(
     onPauseTask: () -> Unit,
     onResumeTask: () -> Unit,
     onStopTask: () -> Unit,
+    onContinueTask: () -> Unit = {},
     onStartVoiceInput: () -> Unit = {},
     onStopVoiceInput: () -> Unit = {},
     onCancelVoiceInput: () -> Unit = {},
@@ -307,13 +313,22 @@ fun MainChatScreen(
             }
         }
 
-        // Persistent Agent Task Controls
-        uiState.activeTask?.let { task ->
-            AgentTaskControlBar(
-                task = task,
+        // Live Executing / Task List / Continue Bar above composer
+        val showLiveBar = uiState.activeTask != null ||
+            uiState.liveStatusLabel != null ||
+            uiState.todoItems.isNotEmpty() ||
+            uiState.canContinueTask
+        if (showLiveBar) {
+            LiveExecutionProcessBar(
+                task = uiState.activeTask,
+                liveStatusLabel = uiState.liveStatusLabel,
+                todoItems = uiState.todoItems,
+                canContinue = uiState.canContinueTask && !uiState.isGenerating,
+                interruptionReason = uiState.interruptionReason,
                 onPause = onPauseTask,
                 onResume = onResumeTask,
                 onStop = onStopTask,
+                onContinue = onContinueTask,
                 onOpenDetails = onOpenActivityDetails,
             )
         }
@@ -688,52 +703,197 @@ private fun ChatMessageItem(
 }
 
 @Composable
-private fun AgentTaskControlBar(
-    task: AgentTask,
+private fun LiveExecutionProcessBar(
+    task: AgentTask?,
+    liveStatusLabel: String?,
+    todoItems: List<com.kingtech1120.gravity.core.model.TodoItem>,
+    canContinue: Boolean,
+    interruptionReason: String?,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onStop: () -> Unit,
+    onContinue: () -> Unit,
     onOpenDetails: () -> Unit,
 ) {
     val colors = GravityTheme.colors
+    var expanded by remember { mutableStateOf(false) }
+    val completedCount = todoItems.count { it.status == "completed" }
+    val headerLabel = when {
+        canContinue && !interruptionReason.isNullOrBlank() -> interruptionReason
+        !liveStatusLabel.isNullOrBlank() -> liveStatusLabel
+        task != null -> "Executing • Step ${task.currentStepIndex}/${task.totalSteps}"
+        todoItems.isNotEmpty() -> "Task List • $completedCount/${todoItems.size} done"
+        else -> "Executing..."
+    }
+    val dotColor = when {
+        canContinue -> colors.warning
+        task?.status == AgentTaskStatus.PAUSED -> colors.warning
+        task?.status == AgentTaskStatus.FAILED -> colors.error
+        else -> colors.electricBlue
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp),
         shape = GravityShapes.lg,
         color = colors.surfaceElevated,
-        border = BorderStroke(1.dp, colors.border),
-        onClick = onOpenDetails,
+        border = BorderStroke(1.dp, if (expanded || canContinue) colors.electricBlue.copy(alpha = 0.6f) else colors.border),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            GravityStatusIndicator(
-                label = "Step ${task.currentStepIndex}/${task.totalSteps} • ${task.status.displayName}",
-                dotColor = if (task.status == AgentTaskStatus.PAUSED) colors.warning else colors.electricBlue,
-            )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (task.status == AgentTaskStatus.PAUSED) {
-                    GravityIconButton(
-                        icon = Icons.Default.PlayArrow,
-                        contentDescription = "Resume task",
-                        onClick = onResume,
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f).padding(end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(dotColor),
                     )
-                } else {
-                    GravityIconButton(
-                        icon = Icons.Default.Pause,
-                        contentDescription = "Pause task",
-                        onClick = onPause,
+                    Text(
+                        text = headerLabel,
+                        style = GravityTypography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (todoItems.isNotEmpty()) {
+                        GravityBadge(text = "$completedCount/${todoItems.size}", color = colors.electricBlue)
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = "Toggle live process",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-                GravityIconButton(
-                    icon = Icons.Default.Stop,
-                    contentDescription = "Stop task",
-                    tint = colors.error,
-                    onClick = onStop,
-                )
+
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (canContinue) {
+                        Surface(
+                            shape = CircleShape,
+                            color = colors.electricBlue,
+                            onClick = onContinue,
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PlayArrow,
+                                    contentDescription = "Continue",
+                                    tint = colors.absoluteBlack,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                                Text(
+                                    text = "Continue",
+                                    style = GravityTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.absoluteBlack,
+                                )
+                            }
+                        }
+                    } else if (task != null) {
+                        if (task.status == AgentTaskStatus.PAUSED) {
+                            GravityIconButton(
+                                icon = Icons.Default.PlayArrow,
+                                contentDescription = "Resume task",
+                                onClick = onResume,
+                            )
+                        } else {
+                            GravityIconButton(
+                                icon = Icons.Default.Pause,
+                                contentDescription = "Pause task",
+                                onClick = onPause,
+                            )
+                        }
+                        GravityIconButton(
+                            icon = Icons.Default.Stop,
+                            contentDescription = "Stop task",
+                            tint = colors.error,
+                            onClick = onStop,
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = expanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
+                        .heightIn(max = 220.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (todoItems.isNotEmpty()) {
+                        Text(
+                            text = "Task Checklist ($completedCount/${todoItems.size})",
+                            style = GravityTypography.labelSmall,
+                            color = colors.electricBlue,
+                        )
+                        todoItems.forEach { item ->
+                            val (icon, tint) = when (item.status) {
+                                "completed" -> Icons.Default.CheckCircle to colors.success
+                                "in_progress" -> Icons.Default.PlayArrow to colors.electricBlue
+                                "cancelled" -> Icons.Default.Close to colors.textMuted
+                                else -> Icons.Default.RadioButtonUnchecked to colors.textMuted
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(icon, contentDescription = item.status, tint = tint, modifier = Modifier.size(15.dp))
+                                Text(
+                                    text = item.content,
+                                    style = GravityTypography.bodySmall,
+                                    color = if (item.status == "completed") colors.textSecondary else colors.onSurface,
+                                )
+                            }
+                        }
+                    }
+
+                    val steps = task?.steps.orEmpty()
+                    if (steps.isNotEmpty()) {
+                        Text(
+                            text = "Live Execution Log (${steps.size})",
+                            style = GravityTypography.labelSmall,
+                            color = colors.electricBlue,
+                        )
+                        steps.takeLast(12).forEach { step ->
+                            Text(
+                                text = "• ${step.label}",
+                                style = GravityTypography.monoSmall,
+                                color = colors.textSecondary,
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenDetails)
+                            .padding(top = 2.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        Text(
+                            text = "Open full Activity →",
+                            style = GravityTypography.labelSmall,
+                            color = colors.electricBlue,
+                        )
+                    }
+                }
             }
         }
     }
