@@ -1,6 +1,6 @@
 {
-  "tag_name": "v1.0.13",
-  "body": "Gravity v1.0.13-debug: Inline chat approval card (Allow once, Allow session, Decline) and selection-triggered Ask Gravity floating pill.",
+  "tag_name": "v1.0.14",
+  "body": "Gravity v1.0.14-debug: Dynamic rotating loading pill with arrow to Agent Activity, live Hermes retry countdown ('waiting on provider — retrying in Ns'), full internal thinking/code/command logs in Agent Activity (All, Tasks, Tools, Errors, Completed), and auto-reset on next chat.",
   "html_url": "https://github.com/KoushikDesu/Gravity/blob/main/README.md",
   "assets": [
     {

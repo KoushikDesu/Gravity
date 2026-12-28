@@ -282,6 +282,7 @@ class MultiProviderGateway @Inject constructor(
         messages: List<JsonObject>,
         tools: JsonArray,
         fallbackPolicy: FallbackPolicy = FallbackPolicy(),
+        onRetryStatus: ((String) -> Unit)? = null,
     ): ToolTurnOutcome = kotlinx.coroutines.withContext(Dispatchers.IO) {
         if (candidates.isEmpty()) {
             return@withContext ToolTurnOutcome.Failure(
@@ -315,8 +316,18 @@ class MultiProviderGateway @Inject constructor(
             while (attempt < fallbackPolicy.maxRetriesPerProvider) {
                 attempt++
                 if (attempt > 1) {
-                    val jitter = Random.nextLong(50L, 250L)
-                    delay((fallbackPolicy.baseBackoffMs * attempt + jitter).coerceAtMost(fallbackPolicy.maxBackoffMs))
+                    val waitMs = if (lastError is AgentError.RateLimited) {
+                        (10_000L * (attempt - 1)).coerceAtMost(30_000L)
+                    } else {
+                        (fallbackPolicy.baseBackoffMs * attempt).coerceIn(2_000L, fallbackPolicy.maxBackoffMs)
+                    }
+                    val totalSecs = (waitMs / 1_000L).toInt().coerceAtLeast(1)
+                    for (remaining in totalSecs downTo 1) {
+                        onRetryStatus?.invoke(
+                            "⏳ waiting on ${provider.name} — retrying in ${remaining}s (attempt ${attempt - 1}/${fallbackPolicy.maxRetriesPerProvider})",
+                        )
+                        delay(1_000L)
+                    }
                 }
                 try {
                     val (content, toolCalls) = executeSingleToolTurn(

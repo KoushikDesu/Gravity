@@ -63,9 +63,19 @@ fun AgentActivityScreen(
 
     val filteredEvents = remember(activityLog, filter) {
         when (filter) {
-            "Errors" -> activityLog.filterIsInstance<AgentEvent.Error>()
-            "Completed" -> activityLog.filterIsInstance<AgentEvent.Completed>()
-            "Tools" -> activityLog.filter { it is AgentEvent.ToolSelected || it is AgentEvent.WaitingForApproval }
+            "Errors" -> activityLog.filter {
+                it is AgentEvent.Error || it is AgentEvent.RetryStarted || it is AgentEvent.ModelFallback
+            }
+            "Completed" -> activityLog.filter {
+                it is AgentEvent.Completed || (it is AgentEvent.ToolSelected && it.record.status == AgentTaskStatus.COMPLETED)
+            }
+            "Tools" -> activityLog.filter {
+                it is AgentEvent.ToolSelected ||
+                    it is AgentEvent.ExecutingCommand ||
+                    it is AgentEvent.CommandCompleted ||
+                    it is AgentEvent.EditingFiles ||
+                    it is AgentEvent.WaitingForApproval
+            }
             else -> activityLog.filterNot { it is AgentEvent.Delta }
         }
     }
@@ -201,6 +211,21 @@ fun AgentActivityScreen(
                         is AgentEvent.ToolSelected -> Triple(
                             "Tool • ${event.record.executionScope}",
                             "${event.record.toolName}\n${event.record.resultSummary.orEmpty()}".trim(),
+                            colors.electricBlue,
+                        )
+                        is AgentEvent.ExecutingCommand -> Triple(
+                            "Command",
+                            "$ ${event.command}",
+                            colors.electricBlue,
+                        )
+                        is AgentEvent.CommandCompleted -> Triple(
+                            "Output (exit ${event.exitCode})",
+                            "$ ${event.command}\n${event.outputPreview}",
+                            if (event.exitCode == 0) colors.success else colors.warning,
+                        )
+                        is AgentEvent.EditingFiles -> Triple(
+                            "Code / File",
+                            event.files.joinToString("\n"),
                             colors.electricBlue,
                         )
                         is AgentEvent.ModelFallback -> Triple(

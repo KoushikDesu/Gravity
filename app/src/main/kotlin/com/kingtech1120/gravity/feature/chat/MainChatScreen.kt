@@ -33,6 +33,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
@@ -781,17 +782,33 @@ private fun LiveExecutionProcessBar(
     onOpenDetails: () -> Unit,
 ) {
     val colors = GravityTheme.colors
-    var expanded by remember { mutableStateOf(false) }
+    val verbs = remember {
+        listOf("Thinking...", "Analyzing...", "Rendering...", "Manufacturing...", "Executing...", "Synthesizing...")
+    }
+    var verbIndex by remember { mutableStateOf(0) }
+    LaunchedEffect(task != null, canContinue) {
+        if (task != null && !canContinue) {
+            while (true) {
+                kotlinx.coroutines.delay(1_800L)
+                verbIndex = (verbIndex + 1) % verbs.size
+            }
+        }
+    }
+
     val completedCount = todoItems.count { it.status == "completed" }
+    val isRetryOrApproval = liveStatusLabel?.startsWith("⏳") == true ||
+        liveStatusLabel?.startsWith("Waiting for approval") == true
     val headerLabel = when {
         canContinue && !interruptionReason.isNullOrBlank() -> interruptionReason
+        isRetryOrApproval && !liveStatusLabel.isNullOrBlank() -> liveStatusLabel
+        task != null -> verbs[verbIndex]
         !liveStatusLabel.isNullOrBlank() -> liveStatusLabel
-        task != null -> "Executing • Step ${task.currentStepIndex}/${task.totalSteps}"
         todoItems.isNotEmpty() -> "Task List • $completedCount/${todoItems.size} done"
-        else -> "Executing..."
+        else -> verbs[verbIndex]
     }
     val dotColor = when {
         canContinue -> colors.warning
+        isRetryOrApproval -> colors.warning
         task?.status == AgentTaskStatus.PAUSED -> colors.warning
         task?.status == AgentTaskStatus.FAILED -> colors.error
         else -> colors.electricBlue
@@ -803,161 +820,91 @@ private fun LiveExecutionProcessBar(
             .padding(horizontal = 16.dp, vertical = 4.dp),
         shape = GravityShapes.lg,
         color = colors.surfaceElevated,
-        border = BorderStroke(1.dp, if (expanded || canContinue) colors.electricBlue.copy(alpha = 0.6f) else colors.border),
+        border = BorderStroke(1.dp, if (canContinue || isRetryOrApproval) colors.electricBlue.copy(alpha = 0.7f) else colors.border),
+        onClick = onOpenDetails,
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Row(
-                    modifier = Modifier.weight(1f).padding(end = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(dotColor),
-                    )
-                    Text(
-                        text = headerLabel,
-                        style = GravityTypography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                        color = colors.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (todoItems.isNotEmpty()) {
-                        GravityBadge(text = "$completedCount/${todoItems.size}", color = colors.electricBlue)
-                    }
-                    Icon(
-                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                        contentDescription = "Toggle live process",
-                        tint = colors.textSecondary,
-                        modifier = Modifier.size(18.dp),
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+                Text(
+                    text = headerLabel,
+                    style = GravityTypography.bodySmall.copy(fontWeight = FontWeight.Medium),
+                    color = if (isRetryOrApproval) colors.warning else colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (todoItems.isNotEmpty()) {
+                    GravityBadge(text = "$completedCount/${todoItems.size}", color = colors.electricBlue)
                 }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (canContinue) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.electricBlue,
-                            onClick = onContinue,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.PlayArrow,
-                                    contentDescription = "Continue",
-                                    tint = colors.absoluteBlack,
-                                    modifier = Modifier.size(15.dp),
-                                )
-                                Text(
-                                    text = "Continue",
-                                    style = GravityTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = colors.absoluteBlack,
-                                )
-                            }
-                        }
-                    } else if (task != null) {
-                        if (task.status == AgentTaskStatus.PAUSED) {
-                            GravityIconButton(
-                                icon = Icons.Default.PlayArrow,
-                                contentDescription = "Resume task",
-                                onClick = onResume,
-                            )
-                        } else {
-                            GravityIconButton(
-                                icon = Icons.Default.Pause,
-                                contentDescription = "Pause task",
-                                onClick = onPause,
-                            )
-                        }
-                        GravityIconButton(
-                            icon = Icons.Default.Stop,
-                            contentDescription = "Stop task",
-                            tint = colors.error,
-                            onClick = onStop,
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Open Agent activity",
+                    tint = colors.electricBlue,
+                    modifier = Modifier.size(18.dp),
+                )
             }
 
-            AnimatedVisibility(visible = expanded) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 14.dp, end = 14.dp, bottom = 12.dp)
-                        .heightIn(max = 220.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (todoItems.isNotEmpty()) {
-                        Text(
-                            text = "Task Checklist ($completedCount/${todoItems.size})",
-                            style = GravityTypography.labelSmall,
-                            color = colors.electricBlue,
-                        )
-                        todoItems.forEach { item ->
-                            val (icon, tint) = when (item.status) {
-                                "completed" -> Icons.Default.CheckCircle to colors.success
-                                "in_progress" -> Icons.Default.PlayArrow to colors.electricBlue
-                                "cancelled" -> Icons.Default.Close to colors.textMuted
-                                else -> Icons.Default.RadioButtonUnchecked to colors.textMuted
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                Icon(icon, contentDescription = item.status, tint = tint, modifier = Modifier.size(15.dp))
-                                Text(
-                                    text = item.content,
-                                    style = GravityTypography.bodySmall,
-                                    color = if (item.status == "completed") colors.textSecondary else colors.onSurface,
-                                )
-                            }
-                        }
-                    }
-
-                    val steps = task?.steps.orEmpty()
-                    if (steps.isNotEmpty()) {
-                        Text(
-                            text = "Live Execution Log (${steps.size})",
-                            style = GravityTypography.labelSmall,
-                            color = colors.electricBlue,
-                        )
-                        steps.takeLast(12).forEach { step ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (canContinue) {
+                    Surface(
+                        shape = CircleShape,
+                        color = colors.electricBlue,
+                        onClick = onContinue,
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.PlayArrow,
+                                contentDescription = "Continue",
+                                tint = colors.absoluteBlack,
+                                modifier = Modifier.size(15.dp),
+                            )
                             Text(
-                                text = "• ${step.label}",
-                                style = GravityTypography.monoSmall,
-                                color = colors.textSecondary,
+                                text = "Continue",
+                                style = GravityTypography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = colors.absoluteBlack,
                             )
                         }
                     }
-
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenDetails)
-                            .padding(top = 2.dp),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        Text(
-                            text = "Open full Activity →",
-                            style = GravityTypography.labelSmall,
-                            color = colors.electricBlue,
+                } else if (task != null) {
+                    if (task.status == AgentTaskStatus.PAUSED) {
+                        GravityIconButton(
+                            icon = Icons.Default.PlayArrow,
+                            contentDescription = "Resume task",
+                            onClick = onResume,
+                        )
+                    } else {
+                        GravityIconButton(
+                            icon = Icons.Default.Pause,
+                            contentDescription = "Pause task",
+                            onClick = onPause,
                         )
                     }
+                    GravityIconButton(
+                        icon = Icons.Default.Stop,
+                        contentDescription = "Stop task",
+                        tint = colors.error,
+                        onClick = onStop,
+                    )
                 }
             }
         }

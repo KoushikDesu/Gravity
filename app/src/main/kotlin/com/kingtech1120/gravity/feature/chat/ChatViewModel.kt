@@ -310,10 +310,14 @@ class ChatViewModel @Inject constructor(
     }
 
     fun selectConversation(id: String) {
+        if (activeConversationId.value != id) {
+            activityLog.value = emptyList()
+        }
         activeConversationId.value = id
     }
 
     fun createNewConversation() {
+        activityLog.value = emptyList()
         activeConversationId.value = null
     }
 
@@ -867,6 +871,12 @@ class ChatViewModel @Inject constructor(
                         candidates = candidates,
                         messages = loopMessages,
                         tools = toolSchemas,
+                        onRetryStatus = { msg ->
+                            liveStatusLabel.value = msg
+                            if (msg.contains("retrying in 10s") || msg.contains("retrying in 20s") || msg.contains("retrying in 2s")) {
+                                pushEvent(AgentEvent.RetryStarted(taskId, 1, 3, msg, System.currentTimeMillis()))
+                            }
+                        },
                     )) {
                         is ToolTurnOutcome.Failure -> {
                             outcome.fallbackEvents.forEach { fb ->
@@ -919,9 +929,24 @@ class ChatViewModel @Inject constructor(
                                 buffer.clear()
                                 buffer.append(outcome.content)
                                 steps.add(ThinkingStep(UUID.randomUUID().toString(), "Completed via ${outcome.modelId}", status = AgentTaskStatus.COMPLETED))
-                                pushEvent(AgentEvent.Completed(taskId = taskId, summary = "Completed via ${outcome.modelId}", timestampEpochMs = System.currentTimeMillis()))
+                                val doneSummary = if (executedSummaries.isNotEmpty()) {
+                                    "Completed via ${outcome.modelId}:\n" + executedSummaries.joinToString("\n") { "• $it" }
+                                } else {
+                                    "Completed via ${outcome.modelId}"
+                                }
+                                pushEvent(AgentEvent.Completed(taskId = taskId, summary = doneSummary, timestampEpochMs = System.currentTimeMillis()))
                                 syncTaskState(iter, AgentTaskStatus.COMPLETED, outcome.modelId)
                                 break
+                            }
+
+                            if (outcome.content.isNotBlank() && outcome.content != "null") {
+                                pushEvent(
+                                    AgentEvent.Planning(
+                                        taskId = taskId,
+                                        summary = outcome.content.trim(),
+                                        timestampEpochMs = System.currentTimeMillis(),
+                                    ),
+                                )
                             }
 
                             loopMessages += buildJsonObject {
@@ -950,6 +975,15 @@ class ChatViewModel @Inject constructor(
                                 steps.add(ThinkingStep(UUID.randomUUID().toString(), actionLabel, status = AgentTaskStatus.EXECUTING))
                                 syncTaskState(iter, AgentTaskStatus.EXECUTING, outcome.modelId)
 
+                                val parsedArgs = runCatching { toolJson.parseToJsonElement(tc.argumentsJson).jsonObject }.getOrNull()
+                                if (tc.name == "terminal_execute") {
+                                    val cmd = parsedArgs?.get("command")?.jsonPrimitive?.content.orEmpty()
+                                    pushEvent(AgentEvent.ExecutingCommand(taskId = taskId, command = cmd, timestampEpochMs = System.currentTimeMillis()))
+                                } else if (tc.name == "workspace_write_file") {
+                                    val p = parsedArgs?.get("path")?.jsonPrimitive?.content.orEmpty()
+                                    pushEvent(AgentEvent.EditingFiles(taskId = taskId, files = listOf(p), timestampEpochMs = System.currentTimeMillis()))
+                                }
+
                                 val toolResult = executeGravityToolCall(
                                     convId = convId,
                                     call = tc,
@@ -958,6 +992,24 @@ class ChatViewModel @Inject constructor(
                                     globalCap = prefs.globalAutonomyCap,
                                 )
                                 executedSummaries += "$actionLabel -> ${toolResult.lineSequence().firstOrNull().orEmpty().take(120)}"
+                                val richPreview = if (tc.name == "workspace_write_file") {
+                                    val codeSnippet = parsedArgs?.get("content")?.jsonPrimitive?.content?.take(450).orEmpty()
+                                    "$actionLabel\n$toolResult\n\n$codeSnippet"
+                                } else {
+                                    "$actionLabel\n${toolResult.take(400)}"
+                                }
+                                if (tc.name == "terminal_execute") {
+                                    val cmd = parsedArgs?.get("command")?.jsonPrimitive?.content.orEmpty()
+                                    pushEvent(
+                                        AgentEvent.CommandCompleted(
+                                            taskId = taskId,
+                                            command = cmd,
+                                            exitCode = 0,
+                                            outputPreview = toolResult.take(400),
+                                            timestampEpochMs = System.currentTimeMillis(),
+                                        ),
+                                    )
+                                }
                                 pushEvent(
                                     AgentEvent.ToolSelected(
                                         taskId = taskId,
@@ -969,7 +1021,7 @@ class ChatViewModel @Inject constructor(
                                             permissionType = PermissionType.FILE_EDIT,
                                             risk = OperationRisk.LOW,
                                             status = AgentTaskStatus.COMPLETED,
-                                            resultSummary = "$actionLabel\n${toolResult.take(180)}",
+                                            resultSummary = richPreview,
                                             timestampEpochMs = System.currentTimeMillis(),
                                         ),
                                         timestampEpochMs = System.currentTimeMillis(),
